@@ -12,41 +12,44 @@ Do not include `node_modules`, `fixtures`, `test` or `docs`.
 ## Store listing
 **Name:** Ghost Job Detector
 
-**Summary (≤132 chars):**
-Flags stale, reposted and fake job listings on LinkedIn and Indeed, explains why, and tracks your applications.
+**Summary:** comes from `description` in `manifest.json`; it can't be edited in the dashboard.
 
-**Category:** Productivity
+**Category:** Tools
 
 **Description:**
-Tired of applying to jobs that were never going to hire anyone? Ghost Job Detector scores every LinkedIn and Indeed listing for "ghost job" risk and tells you exactly why.
+Tired of applying to jobs that were never going to hire anyone? Ghost Job Detector scores the LinkedIn and Indeed jobs you open for "ghost job" risk and tells you exactly why.
 
 What it checks:
-• How long the job has really been open, even when the site resets the date
-• Jobs relisted again and again under new listing IDs
+• How long the job has been open
+• Posting dates that were reset, and roles relisted under new IDs, since you first saw them
 • "Talent pool" wording like "future opportunities" and "not a current opening"
-• Listings posted by job aggregators instead of the employer
-• Old postings with hundreds of applicants that never move
+• Listings posted by known job aggregators instead of the employer
+• Postings still open after a month with 100+ applicants
 
 Plus a built-in application tracker: mark jobs as applied in one click, get a follow-up reminder after 7 days of silence, track interviews and rejections, and export to CSV.
 
-Private by design: everything stays in your browser. No account, no servers, no tracking.
+Private by design: the jobs you view and your application statuses are saved only in your browser. No account, no servers, no tracking.
+
+Scores are estimates based on public signals, not proof that a job is fake. Works with LinkedIn in English. Not affiliated with LinkedIn or Indeed.
 
 ## Privacy tab answers
 - **Single purpose:** Help job seekers spot ghost job listings and track their applications.
 - **Permission justification, `storage`:** Saves the jobs you've viewed and your application statuses locally, so the extension can detect reposts and remind you to follow up.
 - **Host access (linkedin.com, indeed.com via content scripts):** Reads the job page you're viewing to compute its ghost-risk score.
 - **Remote code:** No.
-- **Data collection:** None. Certify that no user data is collected or transmitted.
-- **Privacy policy URL:** link to `PRIVACY.md` on GitHub once the repo is public.
+- **Data usage:** tick **Website content** and **Web activity**. Google requires disclosure even when data is only stored on the user's device, so don't leave this blank. Then read and tick the certifications (not sold, not used for unrelated purposes, not used for lending).
+- **Privacy policy URL:** https://github.com/dannyc7765/ghost-job-detector/blob/master/PRIVACY.md
 
 ## Images
-| Asset | Size | What to show |
-|---|---|---|
-| Store icon | 128×128 | `icons/icon128.png` (done) |
-| Screenshot 1 (required) | 1280×800 | Panel on a high-risk job with its reasons |
-| Screenshot 2 | 1280×800 | Panel on a low-risk, fresh job |
-| Screenshot 3 | 1280×800 | Search results with badges |
-| Screenshot 4 | 1280×800 | Popup tracker with the follow-up tab |
-| Small promo tile (optional) | 440×280 | Icon + "Spot ghost jobs before you apply" |
+All in `docs/store-images/`, made from the real extension running on made-up jobs (no personal data).
 
-**Screenshot privacy:** hide your name, photo, connections and notification counts before capturing (crop, or blur in an editor).
+| Dashboard slot | File |
+|---|---|
+| Store icon (128x128) | `store-icon-128.png` |
+| Screenshots (1280x800) | `screenshot-1` to `screenshot-4`, in order |
+| Small promo tile (440x280) | `promo-tile-440x280.png` |
+| Marquee, promo video | Leave empty |
+
+## Additional fields
+- **Homepage URL:** https://github.com/dannyc7765/ghost-job-detector
+- **Support URL:** https://github.com/dannyc7765/ghost-job-detector/issues
