@@ -136,7 +136,8 @@
   $('#export').addEventListener('click', async () => {
     const jobs = (await Store.allJobs()).filter(isApplication);
     const cols = ['title', 'company', 'site', 'status', 'applied_at', 'days_since_applied', 'ghost_score', 'first_seen', 'url'];
-    const cell = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    // Titles and companies come from web pages. A leading = + - @ would run as a formula in Excel.
+    const cell = (v) => `"${String(v == null ? '' : v).replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
     const rows = jobs.map((j) => [
       j.title, j.company, j.site, j.status,
       j.appliedAt ? new Date(j.appliedAt).toISOString().slice(0, 10) : '',

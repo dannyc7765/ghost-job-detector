@@ -41,6 +41,7 @@
         id: ex.id,
         title: ex.title,
         company: ex.company,
+        location: ex.location || null,
         url: ex.url,
         fingerprint: fp,
         firstSeen: now,
@@ -55,6 +56,7 @@
     } else {
       if (now - job.lastSeen > 30 * 60 * 1000) job.views = (job.views || 1) + 1;
       Object.assign(job, { lastSeen: now, title: ex.title, company: ex.company, fingerprint: fp });
+      if (ex.location) job.location = ex.location;
       if (job.originalPostedAt == null && estPostedAt != null) {
         job.originalPostedAt = estPostedAt;
         job.originalUnitDays = ex.age.unitDays;
@@ -67,7 +69,7 @@
     let siblings = [];
     if (fp) {
       await Store.addToIndex(fp, key);
-      siblings = (await Store.getJobsByFingerprint(fp)).filter((j) => j.key !== key && j.site === ex.site);
+      siblings = G.findRelistings(job, await Store.getJobsByFingerprint(fp), now);
     }
 
     // Other roles at the same company with a similar but not identical title, seen in the last 60 days.
@@ -110,8 +112,7 @@
 
     job.score = result.score;
     job.level = result.level;
-    await Store.saveJob(job);
-    return { job, result };
+    return { job: await Store.saveSighting(job), result };
   }
 
   // ---------------------------------------------------------------------------
@@ -171,8 +172,8 @@
     panelHost.style.display = 'block';
     const { job, result } = current;
     const level = result.level || 'unknown';
-    const label = { high: 'High ghost risk', medium: 'Some ghost risk', low: 'Low ghost risk', closed: 'Closed' }[level];
-    const scoreText = result.score == null ? '—' : result.score;
+    const label = { high: 'High ghost risk', medium: 'Some ghost risk', low: 'Low ghost risk', unknown: 'Not enough info', closed: 'Closed' }[level];
+    const scoreText = result.score == null ? (level === 'unknown' ? '?' : '—') : result.score;
     const applied = job.status && job.status !== 'seen';
 
     const metaBits = [`First seen by you ${G.formatDate(job.firstSeen)}`];
@@ -187,7 +188,7 @@
             <div class="label">${label}</div>
             <div class="job">${escapeHtml(job.title)} · ${escapeHtml(job.company || 'Unknown company')}</div>
           </div>
-          <button class="toggle" data-act="toggle" aria-label="Collapse">${collapsed ? '+' : '–'}</button>
+          <button class="toggle" data-act="toggle" aria-label="Ghost Job Detector details" aria-expanded="${!collapsed}">${collapsed ? '+' : '–'}</button>
         </div>
         <div class="body">
           <p class="verdict">${escapeHtml(result.verdict)}</p>
@@ -336,7 +337,10 @@
       timer = null;
       analyze().catch((err) => {
         if (String(err && err.message).includes('Extension context invalidated')) shutdown();
-        else console.warn('[Ghost Job Detector]', err);
+        else {
+          lastSig = ''; // let the next page change retry
+          console.warn('[Ghost Job Detector]', err);
+        }
       });
     }, 700);
   }

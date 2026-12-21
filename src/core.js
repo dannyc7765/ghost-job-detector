@@ -91,30 +91,34 @@
   }
 
   // Language that signals "we're collecting resumes", not "we're hiring for this seat".
-  // Deliberately specific: plain "pipeline" appears in half of all engineering job descriptions.
-  const EVERGREEN_PATTERNS = [
-    /talent (pool|community|network|pipeline)/i,
-    /(future|upcoming|potential) (opportunities|openings|vacancies|roles|positions|hiring needs)/i,
-    /(candidate|applicant|hiring|recruiting) pipeline/i,
-    /pipeline of (talent|candidates|applicants)/i,
-    /(build|building|grow|growing) (our|a) (talent )?pipeline/i,
+  // STRONG phrases say so outright. WEAK ones also turn up in real postings ("join our talent
+  // community" footers), so one alone counts for less. See scoreJob.
+  const EVERGREEN_STRONG = [
     /evergreen (role|position|requisition|req|posting|opening)/i,
-    /always (looking for|accepting|hiring|interested in)/i,
-    /general (application|interest|consideration)/i,
     /(is|this is) not (an? )?(current|active|immediate) (opening|vacancy|position|role)/i,
     /no (current|immediate) (openings?|vacanc(y|ies))/i,
-    /(ongoing|continuous) (recruitment|recruiting|hiring)/i,
     /as (positions|roles|openings|opportunities) become available/i,
-    /keep your (resume|application|cv) on file/i,
+    /(keep|retain) your (resume|application|cv) on file/i,
     /(resume|application|cv)s? (will|may) be (kept|retained|held) on file/i,
+    /pipeline (of (talent|candidates|applicants)|for (future|upcoming))/i,
+    /(build|building|grow|growing) (our|a) (talent |candidate )?pipeline/i,
+  ];
+  const EVERGREEN_WEAK = [
+    /talent (pool|community|network|pipeline)/i,
+    // "future opportunities", but not "future opportunities for advancement"
+    /(future|upcoming) (opportunities|openings|vacancies|roles|positions|hiring needs)(?! (for|to) (career|advance|advancement|growth|grow|promotion|learn|develop))/i,
+    /always (looking for|accepting|hiring|interested in)( [\w-]+){0,3} (talent|people|candidates|applicants|applications|engineers|developers|analysts|individuals)/i,
+    /general application\b/i,
+    /(ongoing|continuous) (recruitment|recruiting|hiring)/i,
   ];
 
-  /** Returns the distinct evergreen phrases found (lowercased, as written). */
+  /** Returns the distinct evergreen phrases found (lowercased, as written), strongest first. */
   function findEvergreen(text) {
     if (!text) return [];
+    const t = String(text).replace(/\s+/g, ' ');
     const hits = [];
-    for (const re of EVERGREEN_PATTERNS) {
-      const m = String(text).match(re);
+    for (const re of [...EVERGREEN_STRONG, ...EVERGREEN_WEAK]) {
+      const m = t.match(re);
       if (!m) continue;
       const phrase = m[0].toLowerCase();
       // Skip overlapping matches ("talent pipeline" vs "building a talent pipeline")
@@ -124,16 +128,22 @@
     return hits;
   }
 
-  /** True when the text contains an actual pay figure or explicit pay range. */
+  const isStrongEvergreen = (phrases) =>
+    phrases.length >= 2 || phrases.some((p) => EVERGREEN_STRONG.some((re) => re.test(p)));
+
+  const MONEY = String.raw`(?:[$£€]|USD ?|GBP ?|EUR ?)\d[\d,]*(?:\.\d+)?(?: ?[kK]\b)?`;
+  const PER = String.raw`(?:\/ ?|per |an? )(?:hr|hour|yr|year|annum|month|week|day)\b|annually|hourly`;
+  const SALARY_RES = [
+    new RegExp(`${MONEY} ?(?:\\/ ?(?:yr|hr) ?)?(?:-|–|—|to) ?(?:[$£€])?\\d[\\d,]*(?:\\.\\d+)?`, 'i'), // $40 - $125, $78,000 to $92,000
+    new RegExp(`${MONEY} ?(?:${PER})`, 'i'), // $45/hr, $90,000 per year
+    new RegExp(`(?:salary|compensation|base pay|pay rate|pay range)[^.$£€]{0,40}${MONEY}`, 'i'), // Salary: $90,000
+  ];
+
+  /** True when the text states pay. Funding rounds, revenue and bonuses don't count. */
   function hasSalary(text) {
     if (!text) return false;
-    const t = String(text);
-    return (
-      /[$£€]\s?\d{1,3}(,\d{3})+/.test(t) || // $120,000
-      /[$£€]\s?\d+(\.\d+)?\s?[kK]\b/.test(t) || // $120K
-      /[$£€]\s?\d+(\.\d+)?\s*(\/|per )\s*(hr|hour|yr|year|annum)/i.test(t) || // $45/hr
-      /\b\d+(\.\d+)?[kK]\s*\/\s*yr\b/.test(t) // 120K/yr
-    );
+    const t = String(text).replace(/\s+/g, ' ').replace(/[$£€]\d[\d,.]*(?: ?[-–] ?[$£€]?\d[\d,.]*)? ?(?:million|billion|mm|[mb])\b/gi, ' ');
+    return SALARY_RES.some((re) => re.test(t));
   }
 
   // ---------------------------------------------------------------------------
@@ -164,6 +174,25 @@
     const c = normalizeCompany(company);
     const t = normalizeTitle(title);
     return c && t ? `${c}|${t}` : null;
+  }
+
+  const normalizeLocation = (s) =>
+    String(s || '').toLowerCase().replace(/\(.*?\)|\b\d{5}\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+  const RELIST_WINDOW_DAYS = 120;
+
+  /**
+   * Which of `others` (same company and title) are earlier listings of `job`?
+   * Not ones known to be in a different place (that's a second opening), and not ones last seen
+   * so long ago that this is more likely a new vacancy than the old one relisted.
+   */
+  function findRelistings(job, others, now) {
+    const here = normalizeLocation(job.location);
+    return others.filter((o) => {
+      const there = normalizeLocation(o.location);
+      const samePlace = !here || !there || here === there;
+      return o.key !== job.key && o.site === job.site && samePlace && now - o.lastSeen <= RELIST_WINDOW_DAYS * DAY_MS;
+    });
   }
 
   // Companies that repost other employers' jobs. The real listing lives on the employer's site.
@@ -223,6 +252,7 @@
     if (days == null) return 'unknown';
     if (days < 1) return 'today';
     const d = Math.round(days);
+    if (plus && d < 60) return `${d}+ days`;
     let out;
     if (d < 14) out = `${d} day${d === 1 ? '' : 's'}`;
     else if (d < 60) out = `${Math.round(d / 7)} weeks`;
@@ -239,7 +269,7 @@
    * signals: {
    *   ageDays, agePlus, trackedAgeDays, roleAgeDays, reposted, dateReset,
    *   priorPostings, earliestPriorSeen, applicants, evergreen, hasSalary, closed,
- *   aggregator (name or null), offsite (bool), similarPostings ([titles])
+   *   aggregator (name or null), offsite (bool), similarPostings ([titles])
    * }
    * Returns { score (0-100 or null), level, verdict, reasons: [{ type, text, points }] }
    * Every point added has a human-readable reason, so the score is never a black box.
@@ -277,12 +307,11 @@
 
     if (age == null) add(0, 'info', "Couldn't read the posting age on this page.");
     else if (age >= 90) add(40, 'bad', `Open for ${ageText}. Roles open 3+ months are often stale or never filled.`);
-    else if (age >= 60) add(30, 'bad', `Open for ${ageText}. Most real roles fill or close within 6–8 weeks.`);
+    else if (age >= 60) add(30, 'bad', `Open for ${ageText}. Many roles are filled by this point.`);
     else if (age >= 30) add(20, 'bad', `Open for ${ageText}.`);
     else if (age >= 14) add(8, 'warn', `Posted ${ageText} ago.`);
     else add(-10, 'good', `Fresh: posted ${age < 1 ? 'today' : `${ageText} ago`}.`);
     // Note: when relisted/olderThanShown, age has already been raised, so a relisted role is never called "fresh".
-
 
     // 2. Reposting behaviour
     if (s.reposted) {
@@ -305,7 +334,11 @@
     // 3. Description language
     if (s.evergreen && s.evergreen.length) {
       const quoted = s.evergreen.slice(0, 3).map((p) => `"${p}"`).join(', ');
-      add(30, 'bad', `Talent-pool language in the description (${quoted}). This may not be a real opening.`);
+      if (isStrongEvergreen(s.evergreen)) {
+        add(30, 'bad', `Talent-pool language in the description (${quoted}). This may not be a real opening.`);
+      } else {
+        add(10, 'warn', `The description mentions ${quoted}. Often just boilerplate, but check that it names a specific opening.`);
+      }
     }
 
     // 4. Who posted it and how
@@ -330,7 +363,7 @@
     if (a && a.count >= 100 && age != null && age >= 30) {
       add(10, 'bad', `${capitalize(a.label)} and still open after ${formatAge(age)}. Real roles with that many applicants usually move faster.`);
     } else if (a && !a.lowerBound && a.count < 25) {
-      add(-5, 'good', `Only ${a.label} so far. Early applications actually get read.`);
+      add(-5, 'good', `Only ${a.label} so far. Applying early usually helps.`);
     } else if (a) {
       reasons.push({ type: 'info', text: `${capitalize(a.label)}.`, points: 0 });
     }
@@ -339,12 +372,17 @@
     else if (s.hasSalary === false) add(5, 'warn', 'No pay range listed.');
 
     score = Math.max(0, Math.min(100, Math.round(score)));
-    const level = score >= 60 ? 'high' : score >= 30 ? 'medium' : 'low';
+    const level = score >= 60 ? 'high' : score >= 30 ? 'medium' : age == null ? 'unknown' : 'low';
     const verdict = {
+      unknown: 'Not enough information to judge. The posting date is missing, so check the company’s careers page.',
       high: 'Likely ghost or stale. Only apply if it’s a great fit, and try to reach a real person at the company first.',
       medium: 'Proceed with caution. Apply, but don’t count on this one.',
-      low: 'Looks like an active posting. Apply soon.',
+      low:
+        age != null && age < 30
+          ? 'Looks like an active posting. Apply soon.'
+          : 'Few ghost signs, but it isn’t new. Check it’s still on the company’s careers page.',
     }[level];
+    if (level === 'unknown') score = null; // no number is better than a falsely reassuring 0
 
     // Show the most important reasons first.
     const order = { bad: 0, warn: 1, good: 2, info: 3 };
@@ -365,6 +403,7 @@
     normalizeCompany,
     normalizeTitle,
     fingerprint,
+    findRelistings,
     aggregatorName,
     titleSimilarity,
     computeTimeline,

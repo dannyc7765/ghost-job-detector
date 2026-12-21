@@ -84,6 +84,30 @@ test('LinkedIn fixture: the panel and card badges appear', { skip }, async (t) =
   assert.equal(window.document.querySelectorAll('.gjd-badge').length, withAge);
 });
 
+// More saved pages. Only structure is asserted, so no page content ends up in the repo.
+const SAVED = [
+  ['linkedin', 'fixtures/linkedin-job.html', (html) => `https://www.linkedin.com/jobs/view/${html.match(/jobs\/view\/(\d{6,})/)[1]}/`],
+  ['indeed', 'fixtures/indeed-job.html', (html) => `https://www.indeed.com/viewjob?jk=${html.match(/"jobKey":"([0-9a-f]{16})"/)[1]}`],
+  ['indeed', 'fixtures/indeed-search.html', (html) => `https://www.indeed.com/jobs?q=x&vjk=${html.match(/"jobKey":"([0-9a-f]{16})"/)[1]}`],
+];
+for (const [site, file, urlFor] of SAVED) {
+  const skipFile = fs.existsSync(path.join(ROOT, file)) ? false : `missing ${file}`;
+  test(`Saved page ${file}: every field is read`, { skip: skipFile }, (t) => {
+    const html = read(file);
+    const window = openPage(t, html, urlFor(html));
+    const job = window.GJDAdapters[site].extract();
+    assert.ok(job && !job.stale, 'no job extracted');
+    for (const field of ['title', 'company', 'location', 'age']) assert.ok(job[field], `${field} is missing`);
+    assert.ok(window.document.title.includes(job.title) || site === 'indeed');
+    assert.ok(job.description.length > 500, 'description too short');
+    if (file.includes('search')) {
+      const cards = window.GJDAdapters[site].cards();
+      assert.ok(cards.length >= 5, `only ${cards.length} cards`);
+      assert.ok(cards.every((c) => window.GJD.parseAge(c.ageText)), 'a card has no age');
+    }
+  });
+}
+
 // --- Made-up page with the same structure, so these run everywhere. ---
 
 const MOCK = read('test/linkedin-mock.html');
@@ -94,6 +118,7 @@ test('LinkedIn: reads the selected job without class names', (t) => {
   assert.ok(job, 'no job extracted');
   assert.equal(job.title, 'Widget Tester');
   assert.equal(job.company, 'Acme Labs');
+  assert.equal(job.location, 'Springfield');
   assert.equal(job.url, 'https://www.linkedin.com/jobs/view/9000000001/');
   assert.equal(job.age?.days, 2);
   assert.equal(job.applicants?.count, 100);
@@ -157,15 +182,41 @@ test('LinkedIn: no selected job means nothing to extract', (t) => {
   assert.equal(openMock(t, { url: 'https://www.linkedin.com/feed/' }).GJDAdapters.linkedin.extract(), null);
 });
 
-test('Indeed: still reads a job and its cards after the move', (t) => {
-  const html = `<ul><li><a data-jk="abc123">Baker</a><span class="date">Posted 3 days ago</span></li></ul>
-    <div id="viewJobSSRRoot"><h1>Baker - job post</h1><div data-company-name="true">Breadco</div>
-    <p>Posted 3 days ago</p>
-    <div id="jobDescriptionText">Bake bread.</div></div>`;
-  const { indeed } = openPage(t, html, 'https://www.indeed.com/viewjob?jk=abc123').GJDAdapters;
-  const job = indeed.extract();
-  assert.equal(job.title, 'Baker');
-  assert.equal(job.company, 'Breadco');
-  assert.equal(job.age.days, 3);
-  assert.equal(indeed.cards()[0].id, 'abc123');
+test('LinkedIn: a badge icon inside the title element does not hide the title', (t) => {
+  const html = MOCK.replace(/<a id="title-link"[^>]*>(.*?)<\/a>/, '$1<span> </span><a href="#"><span role="img" aria-label="Verified job"></span></a>');
+  const job = openMock(t, { html, url: 'https://www.linkedin.com/jobs/view/9000000001/' }).GJDAdapters.linkedin.extract();
+  assert.equal(job?.title, 'Widget Tester');
+  assert.equal(job.company, 'Acme Labs');
+});
+
+const INDEED = read('test/indeed-mock.html');
+const openIndeed = (t, { html = INDEED, id = 'aaaaaaaaaaaaaaa1' } = {}) =>
+  openPage(t, html, `https://www.indeed.com/jobs?q=widget&vjk=${id}`).GJDAdapters.indeed;
+
+test('Indeed: reads the job, with its age from the page data', (t) => {
+  const job = openIndeed(t).extract();
+  assert.equal(job.title, 'Widget Tester');
+  assert.equal(job.company, 'Acme Labs');
+  assert.equal(job.location, 'Springfield, IL');
+  assert.equal(job.age.days, 30);
+  assert.equal(job.age.plus, true);
+  assert.match(job.description, /test plans/);
+  assert.equal(job.closed, false);
+});
+
+test('Indeed: an unknown age stays unknown, even if the description mentions years', (t) => {
+  const html = INDEED.replace(/<script[\s\S]*?<\/script>/g, '');
+  assert.equal(openIndeed(t, { html }).extract().age, null);
+});
+
+test('Indeed: each visible card gets its own age, and hidden cards are ignored', (t) => {
+  const cards = openIndeed(t).cards();
+  assert.deepEqual([...cards].map((c) => [c.id, c.ageText]), [
+    ['aaaaaaaaaaaaaaa1', '30+ days ago'],
+    ['aaaaaaaaaaaaaaa2', '3 days ago'],
+  ]);
+});
+
+test('Indeed: reports stale while the pane still shows the previous job', (t) => {
+  assert.equal(openIndeed(t, { id: 'aaaaaaaaaaaaaaa2' }).extract().stale, true);
 });

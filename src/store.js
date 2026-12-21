@@ -33,6 +33,19 @@
       await area().set({ [jk(job.key)]: job });
     },
 
+    /**
+     * Save a sighting without undoing a status change made while it was being scored
+     * (an "I applied" click, or an edit in the popup).
+     */
+    async saveSighting(job) {
+      const latest = await this.getJob(job.key);
+      if (latest) {
+        for (const k of ['status', 'appliedAt', 'statusChangedAt']) if (k in latest) job[k] = latest[k];
+      }
+      await this.saveJob(job);
+      return job;
+    },
+
     async updateJob(key, patch) {
       const job = await this.getJob(key);
       if (!job) return null;

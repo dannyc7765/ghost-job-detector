@@ -4,6 +4,7 @@
  * Each adapter reads one job site's page and returns plain data:
  *   jobId()   -> ID of the job being viewed, or null
  *   extract() -> details of that job, { stale: true } while the page is still switching jobs, or null
+ *                ({ site, id, title, company, location, url, age, applicants, closed, offsite, description, salaryText })
  *   cards()   -> [{ el, id, ageText }] for the job cards in search results
  *
  * Job sites change their HTML often. If something stops working, this is the file to fix.
@@ -88,6 +89,14 @@
     return null;
   }
 
+  /** LinkedIn shows "Location · 3 weeks ago · 40 applicants": the location is the text just before the age. */
+  function locationBeforeAge(lines, exclude) {
+    const pieces = lines.flatMap((l) => l.split('·')).map((l) => l.trim()).filter(Boolean);
+    const i = pieces.findIndex((l) => G.parseAge(l));
+    const loc = i > 0 ? pieces[i - 1] : null;
+    return loc && !exclude.includes(loc) ? loc : null;
+  }
+
   const LinkedIn = {
     jobId() {
       return idFromUrl(location.href);
@@ -113,12 +122,14 @@
       const pageTitle = page.length >= 3 ? page[0].trim() : '';
       if (!titleEl) {
         const main = document.querySelector('main') || document.body;
+        // On a standalone job page the title is plain text, sometimes with a badge icon inside the
+        // same element, so compare visible text and keep the innermost match.
         titleEl =
           main.querySelector('h1') ||
           (pageTitle &&
-            [...main.querySelectorAll('*')].find(
-              (el) => !el.children.length && el.textContent.trim() === pageTitle && !cardEls.some((c) => c.contains(el))
-            ));
+            [...main.querySelectorAll('*')]
+              .filter((el) => el.textContent.trim() === pageTitle && !cardEls.some((c) => c.contains(el)))
+              .find((el, _, all) => !all.some((other) => other !== el && el.contains(other))));
       }
       if (!titleEl) return null;
       const title = linesOf(titleEl)[0] || '';
@@ -133,6 +144,7 @@
         }) || (pageTitle === title && page[1].trim()) || '';
       const age = nearest(around, (n) => G.parseAge(linesOf(n).join('\n')));
       const applicants = nearest(around, (n) => G.parseApplicants(linesOf(n).join('\n')));
+      const location_ = nearest(around, (n) => locationBeforeAge(linesOf(n), [title, company]));
       const topText = around.length ? linesOf(around[around.length - 1]).join('\n').slice(0, 2500) : '';
 
       // The description is the first block around its heading that holds more than the heading.
@@ -148,6 +160,7 @@
         id,
         title,
         company,
+        location: location_ || null,
         url: `https://www.linkedin.com/jobs/view/${id}/`,
         age: age || cardAgeCache.get(id) || null,
         applicants,
@@ -177,6 +190,38 @@
     },
   };
 
+  // Indeed doesn't display posting ages, but its pages carry them in inline data, keyed by job ID.
+  const indeedAges = new Map(); // job ID -> "19 days ago"
+  const readScripts = new WeakSet();
+
+  function readIndeedAges() {
+    for (const script of document.querySelectorAll('script:not([src])')) {
+      if (readScripts.has(script)) continue;
+      readScripts.add(script);
+      const s = script.textContent;
+      // The job being viewed: "jobKey":"<id>", ... "jobMetadataFooterModel":{ ... "age":"30+ days ago"
+      for (const m of s.matchAll(/"jobKey":"([0-9a-f]{16})"[^{}]{0,300}"jobMetadataFooterModel":\{[^{}]{0,300}?"age":"([^"]{1,40})"/g)) {
+        indeedAges.set(m[1], m[2]);
+      }
+      // Search results: each result has "formattedRelativeTime", then its own "jobkey".
+      let age = null;
+      for (const m of s.matchAll(/"(formattedRelativeTime|jobkey)":"([^"]{1,40})"/g)) {
+        if (m[1] === 'formattedRelativeTime') age = m[2];
+        else if (age) {
+          indeedAges.set(m[2], age);
+          age = null;
+        }
+      }
+    }
+  }
+
+  const indeedAge = (id) => {
+    readIndeedAges();
+    return G.parseAge(indeedAges.get(id));
+  };
+
+  const byTestId = (root, id) => root.querySelector(`[data-testid="${id}"]`);
+
   const Indeed = {
     jobId() {
       const p = new URLSearchParams(location.search);
@@ -186,37 +231,47 @@
     extract() {
       const id = this.jobId();
       if (!id) return null;
-      const root = firstEl(document, [
-        '#jobsearch-ViewjobPaneWrapper',
-        '.jobsearch-JobComponent',
-        '.jobsearch-ViewJobLayout-jobDisplay',
-        '#viewJobSSRRoot',
-      ]);
+      const titleEl = byTestId(document, 'vj-job-title') || byTestId(document, 'jobsearch-JobInfoHeader-title');
+      const root =
+        (titleEl && (titleEl.closest('[data-testid="viewjob-main-content"]') || titleEl.closest('main'))) ||
+        firstEl(document, ['#jobsearch-ViewjobPaneWrapper', '.jobsearch-JobComponent', '#viewJobSSRRoot']);
       if (!root) return null;
+      const title = firstLine(textOf(titleEl || root.querySelector('h1'))).replace(/\s*-\s*job post$/i, '');
 
-      const title = firstLine(firstText(root, [
-        '[data-testid="jobsearch-JobInfoHeader-title"]',
-        'h1',
-        'h2.jobsearch-JobInfoHeader-title',
-      ])).replace(/\s*-\s*job post$/i, '');
-      const company = firstLine(firstText(root, [
-        '[data-testid="inlineHeader-companyName"]',
-        '[data-company-name="true"]',
-        '.jobsearch-CompanyInfoContainer a',
-        '.jobsearch-InlineCompanyRating div',
-      ]));
-      const headText = textOf(root).slice(0, 2500);
-      const description = firstText(root, ['#jobDescriptionText']) || textOf(root);
+      // In split view the pane can lag behind the selected card. Don't file one job under another's ID.
+      const card = [...document.querySelectorAll('[data-jk]')].find((el) => el.getAttribute('data-jk') === id);
+      const cardTitle = card && G.normalizeTitle(linesOf(card).join(' '));
+      const paneTitle = G.normalizeTitle(title);
+      if (cardTitle && paneTitle && !cardTitle.includes(paneTitle) && !paneTitle.includes(cardTitle)) return { stale: true };
+
+      // "Company · 4.1 | City, ST | Remote"
+      const meta = byTestId(root, 'company-info-metadata');
+      const metaLines = meta ? linesOf(meta).filter((l) => !/^[·•\d.\s]+$/.test(l)) : [];
+      const company =
+        firstLine(firstText(root, ['[data-testid="vj-company-name"]', '[data-testid="inlineHeader-companyName"]', '[data-company-name="true"]'])) ||
+        metaLines[0] ||
+        '';
+      const place = metaLines.find((l) => l !== company) || null;
+
+      const heading = byTestId(root, 'vj-job-description-heading');
+      const descriptionEl =
+        (heading && ancestorsWithin(heading, [titleEl]).find((n) => n.textContent.length > 200)) ||
+        root.querySelector('#jobDescriptionText');
+      const description = textOf(descriptionEl) || textOf(root);
+      const header = byTestId(root, 'desktop-job-header');
+      const headText = header ? linesOf(header).join('\n') : textOf(root).slice(0, 2500);
 
       return {
         site: 'indeed',
         id,
         title,
         company,
+        location: place,
         url: `https://${location.hostname}/viewjob?jk=${id}`,
-        age: G.parseAge(headText) || cardAgeCache.get(id) || null,
+        age: indeedAge(id) || (header ? null : G.parseAge(headText)) || cardAgeCache.get(id) || null,
         applicants: null,
-        closed: /this job has expired/i.test(headText),
+        closed: /this job has expired/i.test(linesOf(root).join('\n').slice(0, 2500)),
+        offsite: false,
         description,
         salaryText: `${headText}\n${description}`,
       };
@@ -225,13 +280,14 @@
     cards() {
       const seen = new Set();
       const out = [];
+      readIndeedAges();
       for (const node of document.querySelectorAll('[data-jk]')) {
         const id = node.getAttribute('data-jk');
-        if (!id || seen.has(id)) continue;
+        if (!id || seen.has(id) || node.closest('[aria-hidden="true"]')) continue; // only cards the user can see
         seen.add(id);
-        const el = node.closest('li') || node.closest('.job_seen_beacon') || node.closest('.result') || node;
+        const el = node.closest('.job_seen_beacon') || node.closest('li') || node;
         const dateEl = el.querySelector('[data-testid="myJobsStateDate"], .date');
-        out.push({ el, id, ageText: textOf(dateEl) || textOf(el) });
+        out.push({ el, id, ageText: indeedAges.get(id) || textOf(dateEl) });
       }
       return out;
     },

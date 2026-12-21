@@ -58,6 +58,11 @@ test('hasSalary', () => {
   assert.equal(G.hasSalary('$45/hr'), true);
   assert.equal(G.hasSalary('Base pay: $95,000 – $130,000'), true);
   assert.equal(G.hasSalary('£50,000 per annum'), true);
+  assert.equal(G.hasSalary('$40 - $125 an hour'), true);
+  assert.equal(G.hasSalary('$78,000 to $92,000 per year'), true);
+  assert.equal(G.hasSalary('Raised $1,200,000 in our Series A'), false);
+  assert.equal(G.hasSalary('We manage $10-$12 billion in assets'), false);
+  assert.equal(G.hasSalary('$2,000 sign-on bonus'), false);
   assert.equal(G.hasSalary('Competitive salary and benefits'), false);
   assert.equal(G.hasSalary('401(k) match'), false);
 });
@@ -157,4 +162,46 @@ test('scoreJob: aggregator raises risk; off-site and similar postings are notes 
   assert.equal(notes.score, plain.score);
   assert.ok(notes.reasons.some((r) => /off LinkedIn/.test(r.text)));
   assert.ok(notes.reasons.some((r) => /similar posting/.test(r.text)));
+});
+
+test('findEvergreen ignores phrases that describe growth or the work itself', () => {
+  assert.deepEqual(G.findEvergreen('Future opportunities for advancement.'), []);
+  assert.deepEqual(G.findEvergreen('We are always looking for ways to improve.'), []);
+  assert.deepEqual(G.findEvergreen('You will manage our recruiting pipeline software.'), []);
+});
+
+test('scoreJob: one boilerplate talent-community line is a caution, not a verdict', () => {
+  const base = { ageDays: 20, hasSalary: true };
+  const plain = G.scoreJob(base, NOW).score;
+  const weak = G.scoreJob({ ...base, evergreen: G.findEvergreen('Join our talent community.') }, NOW);
+  const strong = G.scoreJob({ ...base, evergreen: G.findEvergreen('This is not a current opening.') }, NOW);
+  assert.equal(weak.score - plain, 10);
+  assert.equal(strong.score - plain, 30);
+});
+
+test('scoreJob: a missing posting date gives "not enough info", never a reassuring 0', () => {
+  const r = G.scoreJob({ hasSalary: true }, NOW);
+  assert.equal(r.level, 'unknown');
+  assert.equal(r.score, null);
+});
+
+test('scoreJob: a month-old job is not described as a fresh one', () => {
+  const r = G.scoreJob({ ageDays: 30, agePlus: true, hasSalary: true }, NOW);
+  assert.equal(r.level, 'low');
+  assert.doesNotMatch(r.verdict, /Apply soon/);
+  assert.ok(r.reasons.some((x) => x.text === 'Open for 30+ days.'));
+});
+
+test('findRelistings: same place and recent only', () => {
+  const job = { key: 'linkedin:1', site: 'linkedin', location: 'Atlanta, GA (Hybrid)' };
+  const other = (key, location, daysAgo, site = 'linkedin') => ({ key, site, location, lastSeen: NOW - daysAgo * DAY });
+  const found = G.findRelistings(job, [
+    other('linkedin:1', 'Atlanta, GA', 1), // itself
+    other('linkedin:2', 'Atlanta, GA 30309', 10),
+    other('linkedin:3', 'Austin, TX', 10), // a second opening elsewhere
+    other('linkedin:4', 'Atlanta, GA', 400), // most likely a new vacancy
+    other('linkedin:5', undefined, 10), // saved before locations were recorded
+    other('indeed:6', 'Atlanta, GA', 10, 'indeed'),
+  ], NOW);
+  assert.deepEqual(found.map((j) => j.key), ['linkedin:2', 'linkedin:5']);
 });
