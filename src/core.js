@@ -166,6 +166,31 @@
     return c && t ? `${c}|${t}` : null;
   }
 
+  // Companies that repost other employers' jobs. The real listing lives on the employer's site.
+  const AGGREGATORS = ['recruiterforge', 'jobright ai', 'lensa', 'talentify io', 'jooble', 'adzuna'];
+
+  /** The aggregator's display name if this "company" is a job aggregator, else null. */
+  function aggregatorName(company) {
+    const c = normalizeCompany(company);
+    if (!c) return null;
+    if (/^jobs via /.test(c) || AGGREGATORS.includes(c)) return String(company).trim();
+    return null;
+  }
+
+  const TITLE_STOPWORDS = new Set(['with', 'and', 'of', 'for', 'the', 'a', 'an', 'in', 'to', 'i', 'ii', 'iii', '1', '2', '3']);
+  const stem = (w) => (w.length > 5 ? w.replace(/(ing|er|s)$/, '') : w);
+
+  /** Jaccard similarity (0-1) of the meaningful words in two job titles. */
+  function titleSimilarity(a, b) {
+    const words = (t) => new Set(normalizeTitle(t).split(' ').filter((w) => w && !TITLE_STOPWORDS.has(w)).map(stem));
+    const x = words(a);
+    const y = words(b);
+    if (!x.size || !y.size) return 0;
+    let shared = 0;
+    for (const w of x) if (y.has(w)) shared++;
+    return shared / (x.size + y.size - shared);
+  }
+
   // ---------------------------------------------------------------------------
   // Timeline: compare what the site says today with what we saw before
   // ---------------------------------------------------------------------------
@@ -213,7 +238,8 @@
   /**
    * signals: {
    *   ageDays, agePlus, trackedAgeDays, roleAgeDays, reposted, dateReset,
-   *   priorPostings, earliestPriorSeen, applicants, evergreen, hasSalary, closed
+   *   priorPostings, earliestPriorSeen, applicants, evergreen, hasSalary, closed,
+ *   aggregator (name or null), offsite (bool), similarPostings ([titles])
    * }
    * Returns { score (0-100 or null), level, verdict, reasons: [{ type, text, points }] }
    * Every point added has a human-readable reason, so the score is never a black box.
@@ -282,7 +308,24 @@
       add(30, 'bad', `Talent-pool language in the description (${quoted}). This may not be a real opening.`);
     }
 
-    // 4. Competition and transparency
+    // 4. Who posted it and how
+    if (s.aggregator) {
+      add(15, 'bad', `Posted by ${s.aggregator}, a job aggregator, not the employer. Find the original on the company's own careers site and apply there.`);
+    }
+    if (s.offsite) {
+      reasons.push({ type: 'info', text: "Responses are managed off LinkedIn. Apply on the company's own site.", points: 0 });
+    }
+    if (s.similarPostings && s.similarPostings.length) {
+      const n = s.similarPostings.length;
+      const quoted = s.similarPostings.slice(0, 2).map((t) => `"${t}"`).join(', ');
+      reasons.push({
+        type: 'info',
+        text: `This company has ${n} similar posting${n === 1 ? '' : 's'} you've seen (${quoted}). Could be several real openings, or the same role listed twice.`,
+        points: 0,
+      });
+    }
+
+    // 5. Competition and transparency
     const a = s.applicants;
     if (a && a.count >= 100 && age != null && age >= 30) {
       add(10, 'bad', `${capitalize(a.label)} and still open after ${formatAge(age)}. Real roles with that many applicants usually move faster.`);
@@ -322,6 +365,8 @@
     normalizeCompany,
     normalizeTitle,
     fingerprint,
+    aggregatorName,
+    titleSimilarity,
     computeTimeline,
     scoreJob,
     formatAge,

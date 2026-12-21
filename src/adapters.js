@@ -152,6 +152,7 @@
         age: age || cardAgeCache.get(id) || null,
         applicants,
         closed: /no longer accepting applications/i.test(topText),
+        offsite: /responses managed off linkedin/i.test(topText),
         description,
         salaryText: `${topText}\n${description}`,
       };

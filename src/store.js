@@ -5,6 +5,7 @@
  * Keys:
  *   job:<site>:<id>   -> job record
  *   fp:<fingerprint>  -> [job keys] that share the same company + normalized title
+ *   co:<company>      -> [job keys] at the same normalized company
  *   setting:<name>    -> UI settings
  */
 (function (root) {
@@ -59,6 +60,22 @@
 
     async getJobsByFingerprint(fp) {
       const k = `fp:${fp}`;
+      const r = await area().get(k);
+      return Object.values(await this.getJobs(r[k] || []));
+    },
+
+    async addToCompanyIndex(company, key) {
+      const k = `co:${company}`;
+      const r = await area().get(k);
+      const list = r[k] || [];
+      if (!list.includes(key)) {
+        list.push(key);
+        await area().set({ [k]: list });
+      }
+    },
+
+    async getJobsByCompany(company) {
+      const k = `co:${company}`;
       const r = await area().get(k);
       return Object.values(await this.getJobs(r[k] || []));
     },

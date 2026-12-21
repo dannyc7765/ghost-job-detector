@@ -70,6 +70,21 @@
       siblings = (await Store.getJobsByFingerprint(fp)).filter((j) => j.key !== key && j.site === ex.site);
     }
 
+    // Other roles at the same company with a similar but not identical title, seen in the last 60 days.
+    let similar = [];
+    const co = G.normalizeCompany(ex.company);
+    if (co) {
+      await Store.addToCompanyIndex(co, key);
+      similar = (await Store.getJobsByCompany(co)).filter(
+        (j) =>
+          j.key !== key &&
+          j.site === ex.site &&
+          j.fingerprint !== fp &&
+          now - j.lastSeen < 60 * G.DAY_MS &&
+          G.titleSimilarity(j.title, ex.title) >= 0.6
+      );
+    }
+
     const result = G.scoreJob(
       {
         ageDays: ex.age ? ex.age.days : null,
@@ -86,6 +101,9 @@
         evergreen: G.findEvergreen(ex.description),
         hasSalary: G.hasSalary(ex.salaryText),
         closed: ex.closed,
+        aggregator: G.aggregatorName(ex.company),
+        offsite: Boolean(ex.offsite),
+        similarPostings: similar.map((j) => j.title),
       },
       now
     );

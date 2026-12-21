@@ -98,6 +98,7 @@ test('LinkedIn: reads the selected job without class names', (t) => {
   assert.equal(job.age?.days, 2);
   assert.equal(job.applicants?.count, 100);
   assert.equal(job.closed, false);
+  assert.equal(job.offsite, true);
   assert.match(job.description, /talent community/);
   assert.doesNotMatch(job.description, /Other job/);
 });

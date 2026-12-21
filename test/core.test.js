@@ -129,3 +129,32 @@ test('scoreJob: a "fresh" listing of a role seen months ago is not called fresh'
   assert.ok(!r.reasons.some((x) => /Fresh/.test(x.text)));
   assert.ok(r.reasons.some((x) => /earlier listings/.test(x.text)));
 });
+
+test('aggregatorName flags reposting sites, not employers', () => {
+  assert.equal(G.aggregatorName('RecruiterForge'), 'RecruiterForge');
+  assert.equal(G.aggregatorName('Jobs via Dice'), 'Jobs via Dice');
+  assert.equal(G.aggregatorName('Jobright.ai'), 'Jobright.ai');
+  assert.equal(G.aggregatorName('Cognizant'), null);
+  assert.equal(G.aggregatorName(''), null);
+});
+
+test('titleSimilarity groups near-duplicate titles but not different roles', () => {
+  assert.ok(G.titleSimilarity('API Tester with SQL', 'API Test Engineer with SQL') >= 0.6);
+  assert.ok(G.titleSimilarity('QA Analyst', 'QA Analyst II') >= 0.6);
+  assert.ok(G.titleSimilarity('Junior QA Engineer', 'Senior Data Scientist') < 0.6);
+  assert.ok(G.titleSimilarity('Software Engineer', 'Software Engineering Manager') < 0.6);
+  assert.equal(G.titleSimilarity('', 'Engineer'), 0);
+});
+
+test('scoreJob: aggregator raises risk; off-site and similar postings are notes only', () => {
+  const base = { ageDays: 20, hasSalary: false }; // scores above 0, so changes show
+  const plain = G.scoreJob(base, NOW);
+  const agg = G.scoreJob({ ...base, aggregator: 'RecruiterForge' }, NOW);
+  assert.ok(agg.score > plain.score);
+  assert.ok(agg.reasons.some((r) => /aggregator/.test(r.text)));
+
+  const notes = G.scoreJob({ ...base, offsite: true, similarPostings: ['API Tester with SQL'] }, NOW);
+  assert.equal(notes.score, plain.score);
+  assert.ok(notes.reasons.some((r) => /off LinkedIn/.test(r.text)));
+  assert.ok(notes.reasons.some((r) => /similar posting/.test(r.text)));
+});
