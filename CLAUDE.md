@@ -6,13 +6,14 @@ Chrome extension (Manifest V3) that scores LinkedIn and Indeed listings for ghos
 
 - **All scoring logic stays in `src/core.js` as pure functions, with tests.** No DOM, no `chrome.*`, no storage. Any new or changed rule needs a test in `test/core.test.js`.
 - **`npm test` must pass before any commit.**
-- **No build step and no runtime dependencies.** Chrome loads these files as they are. Don't add a bundler, a transpiler or TypeScript. The only npm package is `jsdom`, a dev dependency for the adapter tests; extension code must never import it.
+- **No build step and no runtime dependencies.** Chrome loads these files as they are. Don't add a bundler, a transpiler or TypeScript. The only npm packages are dev dependencies, `jsdom` (adapter tests) and `@playwright/test` (browser tests); extension code must never import them.
 - **Never commit `fixtures/`.** It holds pages saved from a logged-in account. Don't copy its contents into tests or docs either.
 
 ## Commands
 
 - `npm install`: once, to get `jsdom` for the tests.
 - `npm test`: runs `node --test`. Tests that need `fixtures/` are skipped when it is missing.
+- `npm run test:e2e`: Playwright tests in `e2e/`, on the made-up pages in `test/`. Run `npx playwright install chromium` once first.
 - To run it: `chrome://extensions` → Developer mode → Load unpacked → this folder. After an edit, reload the extension card and refresh the job page.
 
 ## Architecture
@@ -33,7 +34,9 @@ Flow on a job page: adapter `extract()` → `recordSighting()` loads history thr
 - New `core.js` functions must be added to its `api` object to be visible elsewhere.
 - Pass the current time into core functions as `now`, so tests are deterministic.
 - Every scoring rule goes through `add(points, type, text)` in `scoreJob`, so each point has a reason the user can read.
-- Read and write storage through `GJDStore`, not `chrome.storage` directly. Keys are `job:<site>:<id>`, `fp:<fingerprint>` and `setting:<name>`. Users have existing data, so keep changes to the job record backward compatible.
+- Read and write storage through `GJDStore`, not `chrome.storage` directly. Keys are `job:<site>:<id>`, `fp:<fingerprint>`, `co:<company>` and `setting:<name>`. Save sightings with `saveSighting`, which keeps status changes made meanwhile. Users have existing data, so keep changes to the job record backward compatible.
 - Anything that reads a site's HTML belongs in `src/adapters.js`, with a test in `test/adapters.test.js`.
 - The LinkedIn adapter must not use class names, which are generated and unstable. Anchor on job links, `aria-label`s, headings and visible text. `test/linkedin-mock.html` is a made-up page with the same structure.
+- The Indeed adapter gets posting ages from inline page data, matched by job ID, because Indeed doesn't display them. `test/indeed-mock.html` has the same structure.
+- When the age is unknown, say so. Never let missing data lower the risk.
 - Escape page-derived text before putting it in `innerHTML` (`escapeHtml` in `content.js`, `esc` in `popup.js`).

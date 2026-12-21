@@ -5,9 +5,9 @@ Everything needed to submit at https://chrome.google.com/webstore/devconsole (on
 ## Package
 Zip the extension **without** dev files. From the project folder (PowerShell):
 ```powershell
-Compress-Archive -Path manifest.json, src, popup, icons -DestinationPath ghost-job-detector-0.2.0.zip -Force
+Compress-Archive -Path manifest.json, src, popup, icons -DestinationPath ghost-job-detector-0.3.0.zip -Force
 ```
-Do not include `node_modules`, `fixtures`, `test` or `docs`.
+Do not include `node_modules`, `fixtures`, `test`, `e2e` or `docs`.
 
 ## Store listing
 **Name:** Ghost Job Detector
