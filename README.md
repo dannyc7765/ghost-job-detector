@@ -44,24 +44,26 @@ After editing code, click the ↻ reload button on the extension card and refres
 manifest.json        Chrome extension config (Manifest V3, only the "storage" permission)
 src/core.js          Pure logic: parsing, fingerprinting, timeline, scoring (no DOM, fully tested)
 src/store.js         chrome.storage.local wrapper
-src/content.js       Site adapters (LinkedIn, Indeed), panel UI, search-card badges
+src/adapters.js      Site adapters: read LinkedIn and Indeed pages
+src/content.js       Panel UI, search-card badges
 popup/               Toolbar popup: tracker, follow-ups, export
-test/core.test.js    Unit tests (Node's built-in test runner, no dependencies)
+test/                Tests (Node's built-in test runner, plus jsdom for the adapters)
 ```
 
-Design choice worth talking about in interviews: **all decision logic lives in `core.js` as pure functions**, so it's testable without a browser. The fragile part (reading a site's HTML) is isolated in small adapters that try several selectors and fall back to plain-text parsing.
+Design choice worth talking about in interviews: **all decision logic lives in `core.js` as pure functions**, so it's testable without a browser. The fragile part (reading a site's HTML) is isolated in small adapters in `adapters.js`. The LinkedIn one ignores class names and anchors on job links, accessibility labels and visible text.
 
 ## Tests
 
 ```bash
+npm install   # first time only: gets jsdom, used only by the tests
 npm test
 ```
 
-No dependencies to install. Requires Node 18+.
+The extension itself has no dependencies. The tests need a Node version that jsdom supports (^20.19.0 || ^22.13.0 || >=24.0.0).
 
 ## Known limitations
 
-- **Job sites change their HTML constantly.** The extractors were verified against mock pages built to mirror LinkedIn's and Indeed's structure, not against the live sites. If the panel shows "Couldn't read the posting age" or a wrong title, open DevTools on the job page, find the element, and add its selector to the lists in `src/content.js`. This is expected maintenance, and a good story for an interview.
+- **Job sites change their HTML constantly.** The LinkedIn adapter is tested against a saved search page and the Indeed one against a small mock, not against the live sites. If the panel shows "Couldn't read the posting age" or a wrong title, open DevTools on the job page, find the element, and update `src/adapters.js`. The LinkedIn adapter relies on English page text. This is expected maintenance, and a good story for an interview.
 - Scores are **heuristics**, not proof. A high score means "be skeptical", not "this is definitely fake".
 - Repost detection only knows about listings *you* have opened.
 

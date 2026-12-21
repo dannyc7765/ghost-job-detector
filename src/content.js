@@ -6,9 +6,7 @@
  * 3. Shows a ghost-risk panel with the reasons behind the score.
  * 4. Adds small age/status badges to job cards in search results.
  *
- * Job sites change their HTML often. Every extractor tries several selectors and
- * falls back to plain-text parsing. If something stops working, open DevTools
- * and update the selector lists in the LinkedIn / Indeed adapters below.
+ * Reading each site's HTML is the job of the adapters in src/adapters.js.
  */
 (function () {
   'use strict';
@@ -17,198 +15,14 @@
   const Store = globalThis.GJDStore;
   const host = location.hostname;
   const SITE = host.includes('linkedin.com') ? 'linkedin' : host.includes('indeed.') ? 'indeed' : null;
-  if (!SITE || !G || !Store) return;
-
-  // ---------------------------------------------------------------------------
-  // DOM helpers
-  // ---------------------------------------------------------------------------
-  const textOf = (el) => ((el && (el.innerText || el.textContent)) || '').trim();
-  const firstLine = (s) => (s || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
-
-  function firstEl(root, selectors) {
-    for (const sel of selectors) {
-      const el = root.querySelector(sel);
-      if (el && textOf(el)) return el;
-    }
-    return null;
-  }
-  const firstText = (root, selectors) => textOf(firstEl(root, selectors));
+  const Adapters = globalThis.GJDAdapters;
+  if (!SITE || !G || !Store || !Adapters) return;
+  const adapter = Adapters[SITE];
+  const { cardAgeCache } = Adapters;
 
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   }
-
-  // Ages read from search-result cards, used when the detail view doesn't show one.
-  const cardAgeCache = new Map();
-
-  // ---------------------------------------------------------------------------
-  // Site adapters
-  // ---------------------------------------------------------------------------
-  const LinkedIn = {
-    jobId() {
-      const m = location.pathname.match(/\/jobs\/view\/(?:[^/?]*?-)?(\d{6,})/);
-      if (m) return m[1];
-      const p = new URLSearchParams(location.search).get('currentJobId');
-      return p && /^\d+$/.test(p) ? p : null;
-    },
-
-    detailRoot() {
-      return firstEl(document, [
-        '.jobs-search__job-details--container',
-        '.jobs-search__job-details',
-        '.job-view-layout',
-        '.jobs-details',
-        '.scaffold-layout__detail',
-        // logged-out ("guest") job pages
-        '.top-card-layout',
-      ]);
-    },
-
-    extract() {
-      const id = this.jobId();
-      if (!id) return null;
-      const onViewPage = /\/jobs\/view\//.test(location.pathname);
-      const detail = this.detailRoot();
-      const root = detail || (onViewPage ? document.querySelector('main') || document.body : null);
-      if (!root) return null;
-
-      // On the split search view, make sure the detail pane has caught up with the selected job.
-      const titleLink = root.querySelector('.job-details-jobs-unified-top-card__job-title a, .jobs-unified-top-card__job-title a');
-      if (titleLink && titleLink.href && !titleLink.href.includes(id)) return { stale: true };
-
-      let title = firstLine(firstText(root, [
-        '.job-details-jobs-unified-top-card__job-title',
-        '.jobs-unified-top-card__job-title',
-        '.top-card-layout__title',
-        '.topcard__title',
-        'h1',
-      ]));
-      let company = firstLine(firstText(root, [
-        '.job-details-jobs-unified-top-card__company-name',
-        '.jobs-unified-top-card__company-name',
-        '.topcard__org-name-link',
-        '.top-card-layout__second-subline a',
-        'a[href*="/company/"]',
-      ]));
-      if ((!title || !company) && onViewPage) {
-        // Page title is usually "Job Title | Company | LinkedIn"
-        const parts = document.title.split(' | ');
-        if (parts.length >= 3) {
-          title = title || parts[0].trim();
-          company = company || parts[1].trim();
-        }
-      }
-
-      const topText = firstText(root, [
-        '.job-details-jobs-unified-top-card__primary-description-container',
-        '.job-details-jobs-unified-top-card__tertiary-description-container',
-        '.jobs-unified-top-card__primary-description',
-        '.job-details-jobs-unified-top-card__container--two-pane',
-        '.jobs-unified-top-card',
-        '.topcard__flavor-row',
-        '.top-card-layout__entity-info',
-      ]);
-      const headText = `${topText}\n${textOf(root).slice(0, 2500)}`;
-      const guestAge = firstText(document, ['.posted-time-ago__text']);
-      const description =
-        firstText(root, ['#job-details', '.jobs-description__content', '.jobs-description', '.jobs-box__html-content']) ||
-        firstText(document, ['.description__text', '.show-more-less-html__markup']) ||
-        textOf(root);
-
-      return {
-        site: 'linkedin',
-        id,
-        title,
-        company,
-        url: `https://www.linkedin.com/jobs/view/${id}/`,
-        age: G.parseAge(topText) || G.parseAge(guestAge) || G.parseAge(headText) || cardAgeCache.get(id) || null,
-        applicants: G.parseApplicants(headText) || G.parseApplicants(firstText(document, ['.num-applicants__caption'])),
-        closed: /no longer accepting applications/i.test(headText),
-        description,
-        salaryText: `${topText}\n${description}`,
-      };
-    },
-
-    cards() {
-      const seen = new Set();
-      const out = [];
-      for (const el of document.querySelectorAll('[data-occludable-job-id], [data-job-id], [data-entity-urn*="jobPosting"]')) {
-        let id = el.getAttribute('data-occludable-job-id') || el.getAttribute('data-job-id');
-        if (!id) {
-          const m = (el.getAttribute('data-entity-urn') || '').match(/jobPosting:(\d+)/);
-          id = m && m[1];
-        }
-        if (!id || !/^\d+$/.test(id) || seen.has(id)) continue; // outermost element wins
-        // Skip buttons and anything inside the job-detail pane, which can carry the same attributes.
-        if (el.tagName === 'BUTTON' || el.closest('.jobs-search__job-details--container, .jobs-details, .job-view-layout')) continue;
-        seen.add(id);
-        out.push({ el, id, ageText: textOf(el.querySelector('time')) || textOf(el) });
-      }
-      return out;
-    },
-  };
-
-  const Indeed = {
-    jobId() {
-      const p = new URLSearchParams(location.search);
-      return p.get('jk') || p.get('vjk') || null;
-    },
-
-    extract() {
-      const id = this.jobId();
-      if (!id) return null;
-      const root = firstEl(document, [
-        '#jobsearch-ViewjobPaneWrapper',
-        '.jobsearch-JobComponent',
-        '.jobsearch-ViewJobLayout-jobDisplay',
-        '#viewJobSSRRoot',
-      ]);
-      if (!root) return null;
-
-      const title = firstLine(firstText(root, [
-        '[data-testid="jobsearch-JobInfoHeader-title"]',
-        'h1',
-        'h2.jobsearch-JobInfoHeader-title',
-      ])).replace(/\s*-\s*job post$/i, '');
-      const company = firstLine(firstText(root, [
-        '[data-testid="inlineHeader-companyName"]',
-        '[data-company-name="true"]',
-        '.jobsearch-CompanyInfoContainer a',
-        '.jobsearch-InlineCompanyRating div',
-      ]));
-      const headText = textOf(root).slice(0, 2500);
-      const description = firstText(root, ['#jobDescriptionText']) || textOf(root);
-
-      return {
-        site: 'indeed',
-        id,
-        title,
-        company,
-        url: `https://${location.hostname}/viewjob?jk=${id}`,
-        age: G.parseAge(headText) || cardAgeCache.get(id) || null,
-        applicants: null,
-        closed: /this job has expired/i.test(headText),
-        description,
-        salaryText: `${headText}\n${description}`,
-      };
-    },
-
-    cards() {
-      const seen = new Set();
-      const out = [];
-      for (const node of document.querySelectorAll('[data-jk]')) {
-        const id = node.getAttribute('data-jk');
-        if (!id || seen.has(id)) continue;
-        seen.add(id);
-        const el = node.closest('li') || node.closest('.job_seen_beacon') || node.closest('.result') || node;
-        const dateEl = el.querySelector('[data-testid="myJobsStateDate"], .date');
-        out.push({ el, id, ageText: textOf(dateEl) || textOf(el) });
-      }
-      return out;
-    },
-  };
-
-  const adapter = SITE === 'linkedin' ? LinkedIn : Indeed;
 
   // ---------------------------------------------------------------------------
   // Recording + scoring
