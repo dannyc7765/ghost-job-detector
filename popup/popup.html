@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ghost Job Detector</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>👻 Ghost Job Detector</h1>
+    <p class="tagline">Stop wasting applications on jobs that don't exist.</p>
+  </header>
+
+  <section id="stats" class="stats"></section>
+
+  <nav class="tabs">
+    <button data-tab="applied" class="active">Applications</button>
+    <button data-tab="followup">Follow up <span id="followup-count" class="count"></span></button>
+    <button data-tab="seen">Recently viewed</button>
+  </nav>
+
+  <main id="list"></main>
+
+  <footer>
+    <button id="export">Export CSV</button>
+    <button id="clear" class="link">Clear all data</button>
+  </footer>
+
+  <script src="../src/core.js"></script>
+  <script src="../src/store.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

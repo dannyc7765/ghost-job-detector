@@ -1,0 +1,131 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const G = require('../src/core.js');
+
+const DAY = G.DAY_MS;
+const NOW = Date.UTC(2026, 11, 21);
+
+test('parseAge reads LinkedIn and Indeed formats', () => {
+  assert.equal(G.parseAge('2 weeks ago').days, 14);
+  assert.equal(G.parseAge('2 weeks ago').unitDays, 7);
+  assert.equal(G.parseAge('a month ago').days, 30);
+  assert.equal(G.parseAge('1 day ago').days, 1);
+  assert.ok(G.parseAge('5 hours ago').days < 1);
+  assert.equal(G.parseAge('Just posted').days, 0);
+
+  const re = G.parseAge('Reposted 3 days ago');
+  assert.equal(re.days, 3);
+  assert.equal(re.reposted, true);
+
+  const plus = G.parseAge('Posted 30+ days ago');
+  assert.equal(plus.days, 30);
+  assert.equal(plus.plus, true);
+
+  const line = G.parseAge('San Francisco, CA · 2 months ago · Over 100 applicants');
+  assert.equal(line.days, 60);
+  assert.equal(line.reposted, false);
+});
+
+test('parseAge ignores employer-activity text and junk', () => {
+  assert.equal(G.parseAge('Active 2 days ago'), null);
+  assert.equal(G.parseAge('We build data pipelines'), null);
+  assert.equal(G.parseAge(''), null);
+  // A "posted" reading wins over an unrelated earlier phrase
+  assert.equal(G.parseAge('Company updated 1 day ago. Posted 3 weeks ago').days, 21);
+});
+
+test('parseApplicants', () => {
+  assert.deepEqual(
+    { count: G.parseApplicants('Over 100 applicants').count, lb: G.parseApplicants('Over 100 applicants').lowerBound },
+    { count: 100, lb: true }
+  );
+  assert.equal(G.parseApplicants('47 applicants').count, 47);
+  assert.equal(G.parseApplicants('Be among the first 25 applicants').count, 24);
+  assert.equal(G.parseApplicants('Over 200 people clicked apply').count, 200);
+  assert.equal(G.parseApplicants('1,204 applicants').count, 1204);
+  assert.equal(G.parseApplicants('No numbers here'), null);
+});
+
+test('findEvergreen catches talent-pool language without false positives on "pipeline"', () => {
+  const hits = G.findEvergreen('Join our talent community to hear about future opportunities.');
+  assert.equal(hits.length, 2);
+  assert.deepEqual(G.findEvergreen('You will build CI/CD pipelines and data pipelines in Python.'), []);
+  assert.equal(G.findEvergreen('This is not a current opening; we keep your resume on file.').length, 2);
+});
+
+test('hasSalary', () => {
+  assert.equal(G.hasSalary('$120K/yr - $150K/yr'), true);
+  assert.equal(G.hasSalary('$45/hr'), true);
+  assert.equal(G.hasSalary('Base pay: $95,000 – $130,000'), true);
+  assert.equal(G.hasSalary('£50,000 per annum'), true);
+  assert.equal(G.hasSalary('Competitive salary and benefits'), false);
+  assert.equal(G.hasSalary('401(k) match'), false);
+});
+
+test('fingerprint matches the same role across messy listings', () => {
+  assert.equal(
+    G.fingerprint('Acme, Inc.', 'Software Engineer (Remote)'),
+    G.fingerprint('ACME', 'software engineer')
+  );
+  assert.notEqual(G.fingerprint('Acme', 'Software Engineer'), G.fingerprint('Acme', 'Senior Software Engineer'));
+  assert.equal(G.fingerprint('', 'Engineer'), null);
+});
+
+test('computeTimeline detects a reset posting date but tolerates coarse rounding', () => {
+  // First saw it 45 days ago when it said "1 month ago" (estimated 30 days old then)
+  const job = { originalPostedAt: NOW - 75 * DAY, originalUnitDays: 30 };
+  // Today it says "2 days ago": it was refreshed
+  assert.equal(G.computeTimeline(job, G.parseAge('2 days ago'), NOW).dateReset, true);
+  // Today it says "2 months ago": consistent, no reset
+  assert.equal(G.computeTimeline(job, G.parseAge('2 months ago'), NOW).dateReset, false);
+  // Seen "1 month ago" two weeks ago, still "1 month ago" today: rounding, not a reset
+  const job2 = { originalPostedAt: NOW - 44 * DAY, originalUnitDays: 30 };
+  assert.equal(G.computeTimeline(job2, G.parseAge('1 month ago'), NOW).dateReset, false);
+  // "30+ days" is a lower bound, so it can never prove a reset
+  assert.equal(G.computeTimeline(job2, G.parseAge('Posted 30+ days ago'), NOW).dateReset, false);
+  assert.equal(G.computeTimeline(null, G.parseAge('2 days ago'), NOW).trackedAgeDays, null);
+});
+
+test('scoreJob: fresh, transparent posting scores low', () => {
+  const r = G.scoreJob({
+    ageDays: 2, applicants: G.parseApplicants('Be among the first 25 applicants'),
+    hasSalary: true, evergreen: [], priorPostings: 0,
+  }, NOW);
+  assert.equal(r.level, 'low');
+  assert.equal(r.score, 0);
+  assert.ok(r.reasons.every((x) => x.type === 'good' || x.type === 'info'));
+});
+
+test('scoreJob: old, reposted, talent-pool posting scores high with reasons', () => {
+  const r = G.scoreJob({
+    ageDays: 95, reposted: true, priorPostings: 2, earliestPriorSeen: NOW - 80 * DAY,
+    applicants: G.parseApplicants('Over 100 applicants'), hasSalary: false,
+    evergreen: G.findEvergreen('Join our talent pool'),
+  }, NOW);
+  assert.equal(r.level, 'high');
+  assert.equal(r.score, 100);
+  assert.equal(r.reasons[0].type, 'bad');
+  assert.ok(r.reasons.some((x) => /talent pool/.test(x.text)));
+});
+
+test('scoreJob: tracked history overrides a refreshed "posted" date', () => {
+  const r = G.scoreJob({ ageDays: 2, trackedAgeDays: 70, dateReset: true, hasSalary: true }, NOW);
+  assert.ok(r.score >= 40);
+  assert.ok(r.reasons.some((x) => /older than the/.test(x.text)));
+});
+
+test('scoreJob: closed postings are reported as closed, not scored', () => {
+  const r = G.scoreJob({ closed: true }, NOW);
+  assert.equal(r.level, 'closed');
+  assert.equal(r.score, null);
+});
+
+test('scoreJob: a "fresh" listing of a role seen months ago is not called fresh', () => {
+  const r = G.scoreJob({
+    ageDays: 1, priorPostings: 1, earliestPriorSeen: NOW - 5 * DAY, roleAgeDays: 95,
+    hasSalary: true, applicants: G.parseApplicants('12 applicants'),
+  }, NOW);
+  assert.ok(r.level !== 'low', `expected medium/high, got ${r.level} (${r.score})`);
+  assert.ok(!r.reasons.some((x) => /Fresh/.test(x.text)));
+  assert.ok(r.reasons.some((x) => /earlier listings/.test(x.text)));
+});

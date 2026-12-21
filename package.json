@@ -1,0 +1,10 @@
+{
+  "name": "ghost-job-detector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension that flags ghost job listings and tracks applications.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

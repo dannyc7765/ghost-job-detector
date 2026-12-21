@@ -1,0 +1,45 @@
+* { box-sizing: border-box; }
+body {
+  width: 440px; margin: 0; padding: 14px;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #1f2328; background: #fff;
+}
+h1 { font-size: 16px; margin: 0; }
+.tagline { margin: 2px 0 12px; color: #57606a; font-size: 12px; }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.stat { background: #f6f8fa; border-radius: 10px; padding: 8px; text-align: center; }
+.stat .n { font-size: 18px; font-weight: 700; }
+.stat .l { font-size: 11px; color: #57606a; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid #d0d7de; margin-bottom: 8px; }
+.tabs button {
+  border: 0; background: none; padding: 8px 10px; font: inherit; color: #57606a; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabs button.active { color: #1f2328; font-weight: 600; border-bottom-color: #fd8c73; }
+.count { background: #cf222e; color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+.count:empty { display: none; }
+
+main { max-height: 360px; overflow-y: auto; }
+.row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 2px; border-bottom: 1px solid #f0f2f4; }
+.row .main { flex: 1; min-width: 0; }
+.row a { color: #0969da; font-weight: 600; text-decoration: none; cursor: pointer; display: block;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row a:hover { text-decoration: underline; }
+.sub { color: #57606a; font-size: 12px; }
+.hint { font-size: 12px; margin-top: 3px; color: #8a4600; }
+.hint.ghost { color: #a40e26; }
+select, .row button {
+  font: inherit; font-size: 12px; border: 1px solid #d0d7de; border-radius: 6px; padding: 3px 6px;
+  background: #f6f8fa; cursor: pointer; flex: none;
+}
+.pill { display: inline-block; border-radius: 8px; padding: 0 6px; font-weight: 700; font-size: 11px; color: #fff; }
+.pill.low { background: #1a7f37; } .pill.medium { background: #b35900; } .pill.high { background: #cf222e; }
+.pill.closed, .pill.unknown { background: #6e7781; }
+
+.empty { color: #57606a; text-align: center; padding: 28px 10px; }
+
+footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+footer button { font: inherit; border-radius: 8px; padding: 6px 12px; cursor: pointer; border: 1px solid #d0d7de; background: #f6f8fa; }
+footer .link { border: 0; background: none; color: #57606a; text-decoration: underline; }
