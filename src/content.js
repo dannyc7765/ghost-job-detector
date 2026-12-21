@@ -267,7 +267,7 @@
         badge.className = 'gjd-badge';
         c.el.appendChild(badge);
       }
-      const style = `display:inline-block;margin:4px 0 6px 12px;padding:2px 8px;border-radius:10px;font:600 11px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;${BADGE_TONES[tone]}`;
+      const style = `display:inline-block;align-self:flex-start;width:fit-content;max-width:fit-content;margin:4px 0 6px 12px;padding:2px 8px;border-radius:10px;font:600 11px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;${BADGE_TONES[tone]}`;
       if (badge.textContent !== label) badge.textContent = label;
       if (badge.getAttribute('style') !== style) badge.setAttribute('style', style);
       const opacity = applied ? '0.6' : '';
