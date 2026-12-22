@@ -1,0 +1,19 @@
+{
+  "selected": {
+    "id": "9100000001",
+    "title": "Backend Engineer",
+    "company": "Tamarack Tools",
+    "ageDays": 21,
+    "applicants": 100,
+    "applicantsLowerBound": true
+  },
+  "cards": {
+    "9100000001": "3 weeks ago",
+    "9100000002": "4 days ago",
+    "9100000003": null,
+    "9100000004": "2 months ago",
+    "9100000005": "1 week ago",
+    "9100000006": "20 hours ago",
+    "9100000007": "5 months ago"
+  }
+}

@@ -50,65 +50,80 @@ async function runExtension(t, html, url) {
   return { window, panelText: panel().shadowRoot.querySelector('.card').textContent };
 }
 
-// --- Saved LinkedIn page. Lives in fixtures/, which is git-ignored because it holds logged-in data. ---
+// --- Whole pages. test/synthetic/ holds made-up ones, so these always run. Real saved pages in
+// fixtures/ (git-ignored: logged-in data) get the same checks on machines that have them. ---
 
-const FIXTURE = 'fixtures/linkedin-search.html';
-const EXPECTED = 'fixtures/linkedin-search.expected.json';
-const missing = [FIXTURE, EXPECTED].filter((f) => !fs.existsSync(path.join(ROOT, f)));
-const skip = missing.length ? `missing ${missing.join(', ')}` : false;
+const has = (file) => fs.existsSync(path.join(ROOT, file));
 
-test('LinkedIn fixture: selected job has title, company, age and applicants', { skip }, (t) => {
-  const { selected } = JSON.parse(read(EXPECTED));
-  const job = openPage(t, read(FIXTURE), SEARCH_URL + selected.id).GJDAdapters.linkedin.extract();
-  assert.ok(job, 'no job extracted');
-  assert.equal(job.id, selected.id);
-  assert.equal(job.title, selected.title);
-  assert.equal(job.company, selected.company);
-  assert.equal(job.age?.days, selected.ageDays);
-  assert.equal(job.applicants?.count, selected.applicants);
-  assert.equal(job.applicants?.lowerBound, selected.applicantsLowerBound);
-  assert.equal(job.closed, false);
-  assert.ok(job.description.length > 1000, 'description too short');
-});
+for (const dir of ['test/synthetic', 'fixtures']) {
+  const page = `${dir}/linkedin-search.html`;
+  const expected = `${dir}/linkedin-search.expected.json`;
+  if (dir === 'fixtures' && !(has(page) && has(expected))) continue;
 
-test('LinkedIn fixture: every search card is found with its ID and age', { skip }, (t) => {
-  const { selected, cards } = JSON.parse(read(EXPECTED));
-  assert.deepEqual(cardAges(openPage(t, read(FIXTURE), SEARCH_URL + selected.id)), cards);
-});
+  test(`${page}: selected job has title, company, age and applicants`, (t) => {
+    const { selected } = JSON.parse(read(expected));
+    const job = openPage(t, read(page), SEARCH_URL + selected.id).GJDAdapters.linkedin.extract();
+    assert.ok(job, 'no job extracted');
+    assert.equal(job.id, selected.id);
+    assert.equal(job.title, selected.title);
+    assert.equal(job.company, selected.company);
+    assert.equal(job.age?.days, selected.ageDays);
+    assert.equal(job.applicants?.count, selected.applicants);
+    assert.equal(job.applicants?.lowerBound, selected.applicantsLowerBound);
+    assert.equal(job.closed, false);
+    assert.ok(job.description.length > 1000, 'description too short');
+  });
 
-test('LinkedIn fixture: the panel and card badges appear', { skip }, async (t) => {
-  const { selected, cards } = JSON.parse(read(EXPECTED));
-  const { window, panelText } = await runExtension(t, read(FIXTURE), SEARCH_URL + selected.id);
-  assert.ok(panelText.includes(selected.title) && panelText.includes(selected.company));
-  const withAge = Object.values(cards).filter(Boolean).length;
-  assert.equal(window.document.querySelectorAll('.gjd-badge').length, withAge);
-});
+  test(`${page}: every search card is found with its ID and age`, (t) => {
+    const { selected, cards } = JSON.parse(read(expected));
+    assert.deepEqual(cardAges(openPage(t, read(page), SEARCH_URL + selected.id)), cards);
+  });
 
-// More saved pages. Only structure is asserted, so no page content ends up in the repo.
-const SAVED = [
-  ['linkedin', 'fixtures/linkedin-job.html', (html) => `https://www.linkedin.com/jobs/view/${html.match(/jobs\/view\/(\d{6,})/)[1]}/`],
-  ['indeed', 'fixtures/indeed-job.html', (html) => `https://www.indeed.com/viewjob?jk=${html.match(/"jobKey":"([0-9a-f]{16})"/)[1]}`],
-  ['indeed', 'fixtures/indeed-search.html', (html) => `https://www.indeed.com/jobs?q=x&vjk=${html.match(/"jobKey":"([0-9a-f]{16})"/)[1]}`],
-];
-for (const [site, file, urlFor] of SAVED) {
-  const skipFile = fs.existsSync(path.join(ROOT, file)) ? false : `missing ${file}`;
-  test(`Saved page ${file}: every field is read`, { skip: skipFile }, (t) => {
-    const html = read(file);
-    const window = openPage(t, html, urlFor(html));
-    const job = window.GJDAdapters[site].extract();
-    assert.ok(job && !job.stale, 'no job extracted');
-    for (const field of ['title', 'company', 'location', 'age']) assert.ok(job[field], `${field} is missing`);
-    assert.ok(window.document.title.includes(job.title) || site === 'indeed');
-    assert.ok(job.description.length > 500, 'description too short');
-    if (file.includes('search')) {
-      const cards = window.GJDAdapters[site].cards();
-      assert.ok(cards.length >= 5, `only ${cards.length} cards`);
-      assert.ok(cards.every((c) => window.GJD.parseAge(c.ageText)), 'a card has no age');
-    }
+  test(`${page}: the panel and card badges appear`, async (t) => {
+    const { selected, cards } = JSON.parse(read(expected));
+    const { window, panelText } = await runExtension(t, read(page), SEARCH_URL + selected.id);
+    assert.ok(panelText.includes(selected.title) && panelText.includes(selected.company));
+    const withAge = Object.values(cards).filter(Boolean).length;
+    assert.equal(window.document.querySelectorAll('.gjd-badge').length, withAge);
   });
 }
 
-// --- Made-up page with the same structure, so these run everywhere. ---
+// For saved pages only structure is asserted, so no page content ends up in the repo.
+// For made-up pages the exact values are known, and checked too.
+const PAGES = [
+  ['linkedin', 'linkedin-job.html', (html) => `https://www.linkedin.com/jobs/view/${html.match(/jobs\/view\/(\d{6,})/)[1]}/`,
+    { title: 'Release Engineer', company: 'Marlowe Grid', location: 'Northam', days: 60 }],
+  ['indeed', 'indeed-job.html', (html) => `https://www.indeed.com/viewjob?jk=${html.match(/"jobKey":"([0-9a-f]{16})"/)[1]}`,
+    { title: 'Support Engineer', company: 'Osprey Ledger', location: 'Riverton, OH', days: 12 }],
+  ['indeed', 'indeed-search.html', (html) => `https://www.indeed.com/jobs?q=x&vjk=${html.match(/"jobKey":"([0-9a-f]{16})"/)[1]}`,
+    { title: 'Support Engineer', company: 'Osprey Ledger', location: 'Riverton, OH', days: 12 }],
+];
+for (const dir of ['test/synthetic', 'fixtures']) {
+  for (const [site, name, urlFor, known] of PAGES) {
+    const file = `${dir}/${name}`;
+    if (dir === 'fixtures' && !has(file)) continue;
+    test(`${file}: every field is read`, (t) => {
+      const html = read(file);
+      const window = openPage(t, html, urlFor(html));
+      const job = window.GJDAdapters[site].extract();
+      assert.ok(job && !job.stale, 'no job extracted');
+      for (const field of ['title', 'company', 'location', 'age']) assert.ok(job[field], `${field} is missing`);
+      assert.ok(window.document.title.includes(job.title) || site === 'indeed');
+      assert.ok(job.description.length > 500, 'description too short');
+      if (name.includes('search')) {
+        const cards = window.GJDAdapters[site].cards();
+        assert.ok(cards.length >= 5, `only ${cards.length} cards`);
+        assert.ok(cards.every((c) => window.GJD.parseAge(c.ageText)), 'a card has no age');
+      }
+      if (dir === 'test/synthetic') {
+        const { title, company, location, age } = job;
+        assert.deepEqual({ title, company, location, days: age.days }, known);
+      }
+    });
+  }
+}
+
+// --- Edge cases, on small made-up pages. ---
 
 const MOCK = read('test/linkedin-mock.html');
 const openMock = (t, { html = MOCK, url = `${SEARCH_URL}9000000001` } = {}) => openPage(t, html, url);
