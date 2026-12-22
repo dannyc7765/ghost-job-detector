@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Welcome · Ghost Job Detector</title>
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <main class="wide">
+    <h1>👻 Ghost Job Detector is ready</h1>
+    <p class="sub">Open a job search on LinkedIn or Indeed. Refresh the page if it was already open.</p>
+
+    <div class="columns">
+      <section>
+        <h2>The badge on each search result</h2>
+        <dl>
+          <dt><span class="badge good">👻 3d old</span></dt><dd>Fresh: under 14 days</dd>
+          <dt><span class="badge neutral">👻 3w old</span></dt><dd>14 to 29 days</dd>
+          <dt><span class="badge warn">👻 5w old</span></dt><dd>30 to 59 days, or reposted</dd>
+          <dt><span class="badge bad">👻 3mo old</span></dt><dd>60 days or more</dd>
+          <dt><span class="badge bad">👻 ghost risk 75</span></dt><dd>You opened it and it scored high</dd>
+          <dt><span class="badge applied">👻 ✓ Applied</span></dt><dd>You marked it as applied</dd>
+        </dl>
+      </section>
+      <section>
+        <h2>The score when you open a job</h2>
+        <dl>
+          <dt><span class="score low">10</span></dt><dd><b>Low risk</b>, under 30</dd>
+          <dt><span class="score medium">45</span></dt><dd><b>Some risk</b>, 30 to 59</dd>
+          <dt><span class="score high">75</span></dt><dd><b>High risk</b>, 60 or more</dd>
+          <dt><span class="score unknown">?</span></dt><dd>Not enough information to judge</dd>
+        </dl>
+        <p class="sub" id="score-note">The panel lists the reason for every point. A score is an estimate, not proof.</p>
+      </section>
+    </div>
+
+    <div class="private">
+      <h2>All data stays in this browser</h2>
+      <p>The jobs you view, your applications and your settings are never sent anywhere. No account, no server, no tracking. Delete everything at any time with <b>Clear all data</b> in the toolbar popup.</p>
+    </div>
+
+    <button id="settings">Change the ages or hide high-risk jobs</button>
+  </main>
+
+  <script src="welcome.js"></script>
+</body>
+</html>
