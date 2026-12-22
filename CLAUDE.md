@@ -12,8 +12,10 @@ Chrome extension (Manifest V3) that scores LinkedIn and Indeed listings for ghos
 ## Commands
 
 - `npm install`: once, to get `jsdom` for the tests.
-- `npm test`: runs `node --test`. Tests that need `fixtures/` are skipped when it is missing.
+- `npm test`: runs `node --test`. The made-up pages in `test/synthetic/` always run; saved pages in `fixtures/` get the same checks when present.
 - `npm run test:e2e`: Playwright tests in `e2e/`, on the made-up pages in `test/`. Run `npx playwright install chromium` once first.
+- `npm run package`: builds the store zip from the last commit and checks its contents and version. A `v*` tag makes a GitHub release with it.
+- `npm run screenshots`: regenerates the store images from `scripts/job-board.html`.
 - To run it: `chrome://extensions` → Developer mode → Load unpacked → this folder. After an edit, reload the extension card and refresh the job page.
 
 ## Architecture
@@ -24,7 +26,8 @@ Chrome extension (Manifest V3) that scores LinkedIn and Indeed listings for ghos
 | `src/store.js` | Storage: wrapper over `chrome.storage.local`. Exposes `globalThis.GJDStore`. |
 | `src/adapters.js` | Site adapters (`linkedin`, `indeed`): read a page's DOM and return plain data. Exposes `globalThis.GJDAdapters`. |
 | `src/content.js` | Records sightings and draws the on-page UI: risk panel and search-card badges. |
-| `popup/` | Tracker: application statuses, follow-up queue, stats, CSV export. |
+| `src/background.js` | Service worker. Opens the welcome page on install, nothing else. |
+| `popup/` | Tracker (application statuses, follow-up queue, stats, CSV export), settings page, welcome page. |
 
 Flow on a job page: adapter `extract()` → `recordSighting()` loads history through `GJDStore` → `GJD.computeTimeline()` and `GJD.scoreJob()` → save the job → render the panel.
 
@@ -34,7 +37,7 @@ Flow on a job page: adapter `extract()` → `recordSighting()` loads history thr
 - New `core.js` functions must be added to its `api` object to be visible elsewhere.
 - Pass the current time into core functions as `now`, so tests are deterministic.
 - Every scoring rule goes through `add(points, type, text)` in `scoreJob`, so each point has a reason the user can read.
-- Read and write storage through `GJDStore`, not `chrome.storage` directly. Keys are `job:<site>:<id>`, `fp:<fingerprint>`, `co:<company>` and `setting:<name>`. Save sightings with `saveSighting`, which keeps status changes made meanwhile. Users have existing data, so keep changes to the job record backward compatible.
+- Read and write storage through `GJDStore`, not `chrome.storage` directly. Keys are `job:<site>:<id>`, `fp:<fingerprint>`, `co:<company>` and `setting:<name>`. Read `setting:preferences` through `GJD.normalizeSettings`. Save sightings with `saveSighting`, which keeps status changes made meanwhile. Users have existing data, so keep changes to the job record backward compatible.
 - Anything that reads a site's HTML belongs in `src/adapters.js`, with a test in `test/adapters.test.js`.
 - The LinkedIn adapter must not use class names, which are generated and unstable. Anchor on job links, `aria-label`s, headings and visible text. `test/linkedin-mock.html` is a made-up page with the same structure.
 - The Indeed adapter gets posting ages from inline page data, matched by job ID, because Indeed doesn't display them. `test/indeed-mock.html` has the same structure.
