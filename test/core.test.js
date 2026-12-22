@@ -205,3 +205,48 @@ test('findRelistings: same place and recent only', () => {
   ], NOW);
   assert.deepEqual(found.map((j) => j.key), ['linkedin:2', 'linkedin:5']);
 });
+
+test('thresholdError and normalizeSettings: bad or missing settings fall back to the defaults', () => {
+  const ok = { fresh: 7, aging: 21, old: 45, stale: 80 };
+  assert.equal(G.thresholdError(ok), null);
+  assert.match(G.thresholdError({ ...ok, old: 21 }), /higher than the one before/);
+  for (const bad of [NaN, 0, 7.5, 366, '7', undefined]) assert.match(G.thresholdError({ ...ok, fresh: bad }), /whole number/);
+  assert.deepEqual(G.normalizeSettings({ thresholds: ok, hideHighRisk: true }), { thresholds: ok, hideHighRisk: true });
+  for (const raw of [null, undefined, {}, { thresholds: { ...ok, stale: 1 }, hideHighRisk: 'yes' }]) {
+    assert.deepEqual(G.normalizeSettings(raw), { thresholds: { ...G.DEFAULT_THRESHOLDS }, hideHighRisk: false });
+  }
+});
+
+test('scoreJob: custom age thresholds move the age points', () => {
+  const strict = { fresh: 3, aging: 7, old: 14, stale: 21 };
+  assert.equal(G.scoreJob({ ageDays: 25 }, NOW).score, 8);
+  assert.equal(G.scoreJob({ ageDays: 25 }, NOW, strict).score, 40);
+  const patient = { fresh: 30, aging: 100, old: 200, stale: 300 };
+  assert.equal(G.scoreJob({ ageDays: 40 }, NOW, patient).score, 8);
+  assert.match(G.scoreJob({ ageDays: 40 }, NOW, patient).verdict, /active posting/);
+});
+
+test('"30+ days" is a minimum, so it is never called fresh however high the thresholds are', () => {
+  const patient = { fresh: 60, aging: 100, old: 200, stale: 300 };
+  const r = G.scoreJob({ ageDays: 30, agePlus: true }, NOW, patient);
+  assert.equal(r.score, 8);
+  assert.ok(!r.reasons.some((x) => /Fresh/.test(x.text)));
+  assert.doesNotMatch(r.verdict, /active posting/);
+  assert.equal(G.ageTone({ days: 30, plus: true }, patient), 'neutral');
+  assert.equal(G.ageTone({ days: 30, plus: false }, patient), 'good');
+});
+
+test('ageTone follows the thresholds, and a repost is at least a warning', () => {
+  assert.deepEqual([2, 14, 30, 60].map((days) => G.ageTone({ days })), ['good', 'neutral', 'warn', 'bad']);
+  assert.equal(G.ageTone({ days: 2, reposted: true }), 'warn');
+  assert.equal(G.ageTone({ days: 60, reposted: true }), 'bad');
+});
+
+test('shouldHide: only scored high-risk jobs you have not applied to, and only when switched on', () => {
+  const on = { hideHighRisk: true };
+  assert.equal(G.shouldHide({ level: 'high', status: 'seen' }, on), true);
+  assert.equal(G.shouldHide({ level: 'high', status: 'seen' }, { hideHighRisk: false }), false);
+  assert.equal(G.shouldHide({ level: 'high', status: 'applied' }, on), false);
+  for (const level of ['medium', 'low', 'unknown', 'closed']) assert.equal(G.shouldHide({ level, status: 'seen' }, on), false);
+  assert.equal(G.shouldHide(undefined, on), false);
+});

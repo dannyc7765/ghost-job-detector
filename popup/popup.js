@@ -154,8 +154,10 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 
+  $('#settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
+
   $('#clear').addEventListener('click', async () => {
-    if (confirm('Delete all tracked jobs and applications? This cannot be undone. Export a CSV first if you want a copy.')) {
+    if (confirm('Delete all tracked jobs, applications and settings? This cannot be undone. Export a CSV first if you want a copy.')) {
       await Store.clearAll();
       render();
     }

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Settings · Ghost Job Detector</title>
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <main>
+    <h1>👻 Settings</h1>
+    <p class="sub">Saved only in this browser, like the rest of your data.</p>
+
+    <form id="form" novalidate>
+      <fieldset>
+        <legend>Posting age</legend>
+        <p class="sub">When a job counts as fresh or old. Changes the score and the badge colors.</p>
+        <label class="field"><span>Fresh<small>Younger than this lowers the risk. Green badge.</small></span>
+          <span class="days">under <input type="number" name="fresh" min="1" max="365" required> days</span></label>
+        <label class="field"><span>Aging<small>Raises the risk. Orange badge.</small></span>
+          <span class="days">from <input type="number" name="aging" min="1" max="365" required> days</span></label>
+        <label class="field"><span>Old<small>Raises it more. Red badge.</small></span>
+          <span class="days">from <input type="number" name="old" min="1" max="365" required> days</span></label>
+        <label class="field"><span>Stale<small>Raises it the most. Red badge.</small></span>
+          <span class="days">from <input type="number" name="stale" min="1" max="365" required> days</span></label>
+        <p class="sub">Jobs you opened before keep their score until you open them again.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Search results</legend>
+        <label class="field"><span>Hide high-risk jobs<small>Only jobs you have opened have a score, so a job is hidden after you open it once and it scores high. Jobs you applied to always stay visible.</small></span>
+          <input type="checkbox" name="hideHighRisk"></label>
+      </fieldset>
+
+      <div class="actions">
+        <button class="primary" type="submit">Save</button>
+        <button id="reset" type="button">Reset to defaults</button>
+        <span id="message" role="status"></span>
+      </div>
+    </form>
+  </main>
+
+  <script src="../src/core.js"></script>
+  <script src="../src/store.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

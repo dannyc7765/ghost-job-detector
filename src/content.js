@@ -4,7 +4,7 @@
  * 1. Reads the job you're viewing (title, company, age, applicants, description).
  * 2. Records the sighting locally so it can spot reposts and reset dates over time.
  * 3. Shows a ghost-risk panel with the reasons behind the score.
- * 4. Adds small age/status badges to job cards in search results.
+ * 4. Adds small age/status badges to job cards in search results, and hides high-risk ones if asked to.
  *
  * Reading each site's HTML is the job of the adapters in src/adapters.js.
  */
@@ -19,6 +19,7 @@
   if (!SITE || !G || !Store || !Adapters) return;
   const adapter = Adapters[SITE];
   const { cardAgeCache } = Adapters;
+  let settings = G.normalizeSettings(null);
 
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -107,7 +108,8 @@
         offsite: Boolean(ex.offsite),
         similarPostings: similar.map((j) => j.title),
       },
-      now
+      now,
+      settings.thresholds
     );
 
     job.score = result.score;
@@ -244,14 +246,34 @@
     return `${Math.round(d / 30)}mo old`;
   }
 
+  const HIDDEN = 'data-gjd-hidden';
+
+  /** Hide exactly these cards. Any other card we hid before comes back, since sites reuse card elements. */
+  function hideOnly(els) {
+    for (const el of document.querySelectorAll(`[${HIDDEN}]`)) {
+      if (els.has(el)) continue;
+      el.style.removeProperty('display');
+      el.removeAttribute(HIDDEN);
+    }
+    for (const el of els) {
+      if (el.hasAttribute(HIDDEN) && el.style.display === 'none') continue;
+      el.style.setProperty('display', 'none', 'important');
+      el.setAttribute(HIDDEN, '');
+    }
+  }
+
   async function scanCards() {
     const cards = adapter.cards();
-    if (!cards.length) return;
+    if (!cards.length) return hideOnly(new Set());
     for (const c of cards) {
       const age = G.parseAge(c.ageText);
       if (age) cardAgeCache.set(c.id, age);
     }
     const stored = await Store.getJobs(cards.map((c) => `${SITE}:${c.id}`));
+
+    // The job being viewed keeps its card, so it doesn't vanish while you read it.
+    const viewing = adapter.jobId();
+    hideOnly(new Set(cards.filter((c) => c.id !== viewing && G.shouldHide(stored[`${SITE}:${c.id}`], settings)).map((c) => c.el)));
 
     for (const c of cards) {
       const job = stored[`${SITE}:${c.id}`];
@@ -260,11 +282,8 @@
       let tone = 'neutral';
       if (age) {
         parts.push(shortAge(age));
-        tone = age.days >= 60 ? 'bad' : age.days >= 30 ? 'warn' : age.days < 14 ? 'good' : 'neutral';
-        if (age.reposted) {
-          parts.push('reposted');
-          if (tone !== 'bad') tone = 'warn';
-        }
+        tone = G.ageTone(age, settings.thresholds);
+        if (age.reposted) parts.push('reposted');
       }
       const applied = job && job.status && job.status !== 'seen';
       if (applied) {
@@ -351,11 +370,17 @@
       current.job = changes[`job:${current.job.key}`].newValue;
       render();
     }
+    if (changes['setting:preferences']) {
+      settings = G.normalizeSettings(changes['setting:preferences'].newValue);
+      lastSig = ''; // score the open job again
+      schedule();
+    }
     if (Object.keys(changes).some((k) => k.startsWith('job:'))) scanCards().catch(() => {});
   });
 
   (async () => {
     collapsed = await Store.getSetting('collapsed', false);
+    settings = G.normalizeSettings(await Store.getSetting('preferences', null));
     observer = new MutationObserver(schedule);
     observer.observe(document.body, { childList: true, subtree: true });
     let lastUrl = location.href;

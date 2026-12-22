@@ -245,6 +245,47 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Settings
+  // ---------------------------------------------------------------------------
+
+  // Posting ages, in days, where the score and the badge colour change.
+  const DEFAULT_THRESHOLDS = Object.freeze({ fresh: 14, aging: 30, old: 60, stale: 90 });
+  const THRESHOLD_NAMES = Object.keys(DEFAULT_THRESHOLDS);
+  const MAX_THRESHOLD_DAYS = 365;
+
+  /** What's wrong with these thresholds, in words the user can act on, or null if they're fine. */
+  function thresholdError(t) {
+    const values = THRESHOLD_NAMES.map((name) => t && t[name]);
+    if (!values.every((v) => Number.isInteger(v) && v >= 1 && v <= MAX_THRESHOLD_DAYS)) {
+      return `Each age must be a whole number of days from 1 to ${MAX_THRESHOLD_DAYS}.`;
+    }
+    if (values.some((v, i) => i > 0 && v <= values[i - 1])) return 'Each age must be higher than the one before it.';
+    return null;
+  }
+
+  /** Complete, valid settings from whatever is in storage. Anything missing or invalid gets its default. */
+  function normalizeSettings(raw) {
+    const t = raw && raw.thresholds;
+    const from = thresholdError(t) ? DEFAULT_THRESHOLDS : t;
+    return {
+      thresholds: Object.fromEntries(THRESHOLD_NAMES.map((name) => [name, from[name]])),
+      hideHighRisk: Boolean(raw && raw.hideHighRisk === true),
+    };
+  }
+
+  /** Badge colour for a posting age. "30+ days" is only a minimum, so it is never called fresh. */
+  function ageTone(age, thresholds = DEFAULT_THRESHOLDS) {
+    if (age.days >= thresholds.old) return 'bad';
+    if (age.days >= thresholds.aging || age.reposted) return 'warn';
+    return age.days < thresholds.fresh && !age.plus ? 'good' : 'neutral';
+  }
+
+  /** Hide this stored job from search results? Never one you applied to, and never one without a score. */
+  function shouldHide(job, settings) {
+    return Boolean(settings.hideHighRisk && job && job.level === 'high' && (!job.status || job.status === 'seen'));
+  }
+
+  // ---------------------------------------------------------------------------
   // Scoring
   // ---------------------------------------------------------------------------
 
@@ -271,10 +312,11 @@
    *   priorPostings, earliestPriorSeen, applicants, evergreen, hasSalary, closed,
    *   aggregator (name or null), offsite (bool), similarPostings ([titles])
    * }
+   * thresholds: ages in days, as in DEFAULT_THRESHOLDS
    * Returns { score (0-100 or null), level, verdict, reasons: [{ type, text, points }] }
    * Every point added has a human-readable reason, so the score is never a black box.
    */
-  function scoreJob(s, now = Date.now()) {
+  function scoreJob(s, now = Date.now(), thresholds = DEFAULT_THRESHOLDS) {
     if (s.closed) {
       return {
         score: null,
@@ -306,11 +348,12 @@
         : formatAge(age, s.agePlus);
 
     if (age == null) add(0, 'info', "Couldn't read the posting age on this page.");
-    else if (age >= 90) add(40, 'bad', `Open for ${ageText}. Roles open 3+ months are often stale or never filled.`);
-    else if (age >= 60) add(30, 'bad', `Open for ${ageText}. Many roles are filled by this point.`);
-    else if (age >= 30) add(20, 'bad', `Open for ${ageText}.`);
-    else if (age >= 14) add(8, 'warn', `Posted ${ageText} ago.`);
+    else if (age >= thresholds.stale) add(40, 'bad', `Open for ${ageText}. Roles open this long are often stale or never filled.`);
+    else if (age >= thresholds.old) add(30, 'bad', `Open for ${ageText}. Many roles are filled by this point.`);
+    else if (age >= thresholds.aging) add(20, 'bad', `Open for ${ageText}.`);
+    else if (age >= thresholds.fresh || s.agePlus) add(8, 'warn', `Posted ${ageText} ago.`);
     else add(-10, 'good', `Fresh: posted ${age < 1 ? 'today' : `${ageText} ago`}.`);
+    // Note: "30+ days" is only a minimum, so it is never called fresh, whatever the thresholds are.
     // Note: when relisted/olderThanShown, age has already been raised, so a relisted role is never called "fresh".
 
     // 2. Reposting behaviour
@@ -360,7 +403,7 @@
 
     // 5. Competition and transparency
     const a = s.applicants;
-    if (a && a.count >= 100 && age != null && age >= 30) {
+    if (a && a.count >= 100 && age != null && age >= thresholds.aging) {
       add(10, 'bad', `${capitalize(a.label)} and still open after ${formatAge(age)}. Real roles with that many applicants usually move faster.`);
     } else if (a && !a.lowerBound && a.count < 25) {
       add(-5, 'good', `Only ${a.label} so far. Applying early usually helps.`);
@@ -378,7 +421,7 @@
       high: 'Likely ghost or stale. Only apply if it’s a great fit, and try to reach a real person at the company first.',
       medium: 'Proceed with caution. Apply, but don’t count on this one.',
       low:
-        age != null && age < 30
+        age != null && age < thresholds.aging && !s.agePlus
           ? 'Looks like an active posting. Apply soon.'
           : 'Few ghost signs, but it isn’t new. Check it’s still on the company’s careers page.',
     }[level];
@@ -407,6 +450,12 @@
     aggregatorName,
     titleSimilarity,
     computeTimeline,
+    DEFAULT_THRESHOLDS,
+    MAX_THRESHOLD_DAYS,
+    thresholdError,
+    normalizeSettings,
+    ageTone,
+    shouldHide,
     scoreJob,
     formatAge,
     formatDate,

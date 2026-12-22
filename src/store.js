@@ -6,7 +6,7 @@
  *   job:<site>:<id>   -> job record
  *   fp:<fingerprint>  -> [job keys] that share the same company + normalized title
  *   co:<company>      -> [job keys] at the same normalized company
- *   setting:<name>    -> UI settings
+ *   setting:<name>    -> settings: collapsed (panel state), preferences (see normalizeSettings in core.js)
  */
 (function (root) {
   'use strict';
