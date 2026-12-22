@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- A made-up job board for the store screenshots, in the structure the LinkedIn adapter reads. All jobs and companies are invented. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Job board</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #edf1f6; color: #1f2933; font: 15px/1.4 "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header { background: #fff; border-bottom: 1px solid #d9e1ea; height: 60px; padding: 0 40px; display: flex; align-items: center; gap: 24px; font-size: 18px; font-weight: 700; }
+  header span { background: #edf1f6; border-radius: 8px; padding: 8px 14px; width: 340px; font-size: 14px; font-weight: 400; color: #5b6875; }
+  main { display: grid; grid-template-columns: 400px 1fr; gap: 20px; padding: 20px 40px; }
+  #cards, #pane { background: #fff; border: 1px solid #d9e1ea; border-radius: 12px; height: 700px; overflow: hidden; }
+  .card { position: relative; padding: 13px 18px 6px; border-bottom: 1px solid #d9e1ea; font-size: 14px; color: #44525f; }
+  .card.on { background: #f3f6fb; box-shadow: inset 3px 0 #33475b; }
+  .card p { margin: 0; } .card a { font-size: 16px; font-weight: 600; color: #22405f; text-decoration: none; }
+  .card button { position: absolute; right: 16px; top: 12px; border: 0; background: none; font-size: 16px; color: #5b6875; }
+  #pane { padding: 28px 32px; } #pane p { margin: 0 0 8px; } #pane a { color: inherit; text-decoration: none; }
+  .co { font-weight: 600; } .title { font-size: 27px; font-weight: 700; } .apply { margin: 12px 0 22px; background: #33475b; color: #fff; border: 0; border-radius: 8px; padding: 10px 20px; font: 600 15px "Segoe UI", sans-serif; }
+  h2 { font-size: 19px; margin: 0 0 10px; } #text { max-width: 640px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<header>Job board <span>Search jobs</span></header>
+<main><div id="cards"></div><div id="pane"></div></main>
+<script>
+  const JOBS = [
+    ['Junior Software Engineer', 'Northwind Systems', 'Austin, TX (Hybrid)', 'Reposted 3 months ago', 'Over 100 applicants',
+      'We are always looking for great engineers. Join our talent community to hear about future opportunities as our team grows. You will write clean code, review pull requests, fix defects and work closely with product and design. Experience with JavaScript or Python is helpful. We offer a competitive salary and a flexible schedule.'],
+    ['QA Automation Engineer', 'Brightleaf Health', 'Remote', '2 days ago', '14 applicants',
+      'Brightleaf Health is hiring a QA Automation Engineer for our patient scheduling product. You will own the Playwright test suite, add API tests, and work with four developers on every release. You will report to the QA lead and start in January. The pay range for this role is $78,000 to $92,000 per year plus benefits.'],
+    ['Data Analyst', 'Harborview Logistics', 'Atlanta, GA (On-site)', '5 days ago', '21 applicants', ''],
+    ['Technical Support Analyst', 'Juniper Lane Software', 'Remote', 'Reposted 5 months ago', '60 applicants', ''],
+    ['Associate Developer', 'Copperfield Bank', 'Charlotte, NC (Hybrid)', '5 weeks ago', '48 applicants', ''],
+  ].map((j, i) => [String(9200000001 + i), ...j]);
+  const selected = new URLSearchParams(location.search).get('currentJobId');
+  const job = JOBS.find((j) => j[0] === selected) || JOBS[0];
+  document.getElementById('cards').innerHTML = JOBS.map(([id, t, c, l, a]) =>
+    `<div class="card ${id === job[0] ? 'on' : ''}"><a href="/jobs/search-results/?currentJobId=${id}">${t}</a><p>${c}</p><p>${l}</p><p>${a}</p><button aria-label="Dismiss ${t} job">✕</button></div>`).join('');
+  const [id, t, c, l, a, n, text] = job;
+  document.getElementById('pane').innerHTML =
+    `<div><p class="co"><a href="https://www.linkedin.com/company/x/">${c}</a></p><p class="title"><a href="/jobs/view/${id}/">${t}</a></p><p>${l} · ${a} · ${n}</p><button class="apply">Apply</button></div>
+     <div><h2>About the job</h2><p id="text">${text}</p></div>`;
+</script>
+</body>
+</html>
