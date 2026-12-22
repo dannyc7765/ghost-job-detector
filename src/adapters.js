@@ -5,7 +5,8 @@
  *   jobId()   -> ID of the job being viewed, or null
  *   extract() -> details of that job, { stale: true } while the page is still switching jobs, or null
  *                ({ site, id, title, company, location, url, age, applicants, closed, offsite, description, salaryText })
- *   cards()   -> [{ el, id, ageText }] for the job cards in search results
+ *   cards()   -> [{ el, item, id, ageText }] for the job cards in search results
+ *                (el: the block that identifies the job; item: its whole slot in the list)
  *
  * Job sites change their HTML often. If something stops working, this is the file to fix.
  */
@@ -49,6 +50,7 @@
   // LinkedIn's class names are generated and change between releases, so nothing here uses them.
   // Anchors: job IDs in links, "Dismiss <title> job" buttons, the "About the job" heading, visible text.
   const DISMISS_JOB = 'button[aria-label^="Dismiss "][aria-label$=" job"]';
+  const CARD_SLOT = 'li, [role="listitem"], [role="button"], [componentkey^="job-card"]';
   const JOB_LINK = 'a[href*="/jobs/view/"], a[href*="currentJobId="]';
 
   function idFromUrl(url) {
@@ -180,11 +182,13 @@
         // The card is the smallest block around the button that identifies a job, without
         // reaching into another card or the detail pane.
         const others = buttons.filter((b) => b !== button);
-        const el = ancestorsWithin(button, [about, ...others]).find(cardId);
+        const around = ancestorsWithin(button, [about, ...others]);
+        const el = around.find(cardId);
         const id = el && cardId(el);
         if (!id || seen.has(id)) continue;
         seen.add(id);
-        out.push({ el, id, ageText: linesOf(el).join('\n') });
+        const item = around.filter((n) => n.contains(el) && n.matches(CARD_SLOT)).pop() || el;
+        out.push({ el, item, id, ageText: linesOf(el).join('\n') });
       }
       return out;
     },
@@ -287,7 +291,7 @@
         seen.add(id);
         const el = node.closest('.job_seen_beacon') || node.closest('li') || node;
         const dateEl = el.querySelector('[data-testid="myJobsStateDate"], .date');
-        out.push({ el, id, ageText: indeedAges.get(id) || textOf(dateEl) });
+        out.push({ el, item: el.closest('li') || el, id, ageText: indeedAges.get(id) || textOf(dateEl) });
       }
       return out;
     },

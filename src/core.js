@@ -280,9 +280,15 @@
     return age.days < thresholds.fresh && !age.plus ? 'good' : 'neutral';
   }
 
-  /** Hide this stored job from search results? Never one you applied to, and never one without a score. */
+  /**
+   * Hide this stored job from search results? Never one you applied to, one without a score, or one
+   * scored with other age thresholds: that score is out of date. Records from before thresholds
+   * could be changed have no scoredWith, and used the defaults.
+   */
   function shouldHide(job, settings) {
-    return Boolean(settings.hideHighRisk && job && job.level === 'high' && (!job.status || job.status === 'seen'));
+    if (!settings.hideHighRisk || !job || job.level !== 'high' || (job.status && job.status !== 'seen')) return false;
+    const scoredWith = job.scoredWith || DEFAULT_THRESHOLDS;
+    return THRESHOLD_NAMES.every((name) => scoredWith[name] === settings.thresholds[name]);
   }
 
   // ---------------------------------------------------------------------------

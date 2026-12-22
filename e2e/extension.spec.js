@@ -132,6 +132,35 @@ test('settings open from the popup, reject bad ages, and rescore the open job', 
   await expect(panelOf(page)).toContainText('Fresh: posted 2 days ago.');
 });
 
+test('saving settings is not a new sighting, and clearing all data leaves nothing behind', async ({ page, context }) => {
+  await page.goto(SEARCH);
+  await expect(panelOf(page)).toContainText('Fresh: posted 2 days ago.');
+  const settings = await openOwn(context, 'settings.html');
+  const stored = () => settings.evaluate(() => chrome.storage.local.get(null));
+
+  // As if the page had been left open for 10 days.
+  await settings.evaluate(async () => {
+    const key = 'job:linkedin:9000000001';
+    const job = (await chrome.storage.local.get(key))[key];
+    for (const k of ['originalPostedAt', 'firstSeen', 'lastSeen']) job[k] -= 10 * 86400000;
+    await chrome.storage.local.set({ [key]: job });
+  });
+  const before = (await stored())['job:linkedin:9000000001'];
+  await settings.locator('input[name="aging"]').fill('20');
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await stored())['job:linkedin:9000000001'].scoredWith.aging).toBe(20);
+  await page.waitForTimeout(1500); // longer than the content script's delay before it reads the page again
+  const { dateReset, views, lastSeen } = (await stored())['job:linkedin:9000000001'];
+  expect({ dateReset, views, lastSeen }).toEqual({ dateReset: false, views: before.views, lastSeen: before.lastSeen });
+
+  const popup = await openPopup(context);
+  popup.on('dialog', (d) => d.accept());
+  await popup.getByRole('button', { name: 'Clear all data' }).click();
+  await expect(settings.locator('input[name="aging"]')).toHaveValue('30');
+  await page.waitForTimeout(1500);
+  expect(await stored()).toEqual({});
+});
+
 test('high-risk jobs are hidden only when switched on, and never the one being viewed', async ({ page, context }) => {
   const settings = await openOwn(context, 'settings.html');
   await settings.evaluate(() => {

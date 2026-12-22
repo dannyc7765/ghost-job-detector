@@ -28,6 +28,13 @@
   // ---------------------------------------------------------------------------
   // Recording + scoring
   // ---------------------------------------------------------------------------
+  /** Score with the current settings: the full result, and the fields to store on the job. */
+  function score(signals, now) {
+    const { thresholds } = settings;
+    const result = G.scoreJob(signals, now, thresholds);
+    return { result, fields: { score: result.score, level: result.level, scoredWith: thresholds } };
+  }
+
   async function recordSighting(ex) {
     const key = `${ex.site}:${ex.id}`;
     const now = Date.now();
@@ -88,33 +95,28 @@
       );
     }
 
-    const result = G.scoreJob(
-      {
-        ageDays: ex.age ? ex.age.days : null,
-        agePlus: ex.age ? ex.age.plus : false,
-        trackedAgeDays: timeline.trackedAgeDays,
-        reposted: Boolean(ex.age && ex.age.reposted),
-        dateReset: job.dateReset,
-        priorPostings: siblings.length,
-        earliestPriorSeen: siblings.length ? Math.min(...siblings.map((j) => j.firstSeen)) : null,
-        roleAgeDays: siblings.length
-          ? Math.max(...siblings.map((j) => (now - (j.originalPostedAt != null ? j.originalPostedAt : j.firstSeen)) / G.DAY_MS))
-          : null,
-        applicants: ex.applicants,
-        evergreen: G.findEvergreen(ex.description),
-        hasSalary: G.hasSalary(ex.salaryText),
-        closed: ex.closed,
-        aggregator: G.aggregatorName(ex.company),
-        offsite: Boolean(ex.offsite),
-        similarPostings: similar.map((j) => j.title),
-      },
-      now,
-      settings.thresholds
-    );
-
-    job.score = result.score;
-    job.level = result.level;
-    return { job: await Store.saveSighting(job), result };
+    const signals = {
+      ageDays: ex.age ? ex.age.days : null,
+      agePlus: ex.age ? ex.age.plus : false,
+      trackedAgeDays: timeline.trackedAgeDays,
+      reposted: Boolean(ex.age && ex.age.reposted),
+      dateReset: job.dateReset,
+      priorPostings: siblings.length,
+      earliestPriorSeen: siblings.length ? Math.min(...siblings.map((j) => j.firstSeen)) : null,
+      roleAgeDays: siblings.length
+        ? Math.max(...siblings.map((j) => (now - (j.originalPostedAt != null ? j.originalPostedAt : j.firstSeen)) / G.DAY_MS))
+        : null,
+      applicants: ex.applicants,
+      evergreen: G.findEvergreen(ex.description),
+      hasSalary: G.hasSalary(ex.salaryText),
+      closed: ex.closed,
+      aggregator: G.aggregatorName(ex.company),
+      offsite: Boolean(ex.offsite),
+      similarPostings: similar.map((j) => j.title),
+    };
+    const scored = score(signals, now);
+    Object.assign(job, scored.fields);
+    return { job: await Store.saveSighting(job), result: scored.result, signals, now };
   }
 
   // ---------------------------------------------------------------------------
@@ -123,7 +125,7 @@
   let panelHost = null;
   let shadow = null;
   let collapsed = false;
-  let current = null; // { job, result }
+  let current = null; // { job, result, signals, now }
 
   const PANEL_CSS = `
     :host { all: initial; }
@@ -246,20 +248,10 @@
     return `${Math.round(d / 30)}mo old`;
   }
 
-  const HIDDEN = 'data-gjd-hidden';
-
-  /** Hide exactly these cards. Any other card we hid before comes back, since sites reuse card elements. */
+  /** Hide exactly these elements (content.css does it). Others come back, since sites reuse card elements. */
   function hideOnly(els) {
-    for (const el of document.querySelectorAll(`[${HIDDEN}]`)) {
-      if (els.has(el)) continue;
-      el.style.removeProperty('display');
-      el.removeAttribute(HIDDEN);
-    }
-    for (const el of els) {
-      if (el.hasAttribute(HIDDEN) && el.style.display === 'none') continue;
-      el.style.setProperty('display', 'none', 'important');
-      el.setAttribute(HIDDEN, '');
-    }
+    for (const el of document.querySelectorAll('[data-gjd-hidden]')) if (!els.has(el)) el.removeAttribute('data-gjd-hidden');
+    for (const el of els) if (!el.hasAttribute('data-gjd-hidden')) el.setAttribute('data-gjd-hidden', '');
   }
 
   async function scanCards() {
@@ -273,7 +265,7 @@
 
     // The job being viewed keeps its card, so it doesn't vanish while you read it.
     const viewing = adapter.jobId();
-    hideOnly(new Set(cards.filter((c) => c.id !== viewing && G.shouldHide(stored[`${SITE}:${c.id}`], settings)).map((c) => c.el)));
+    hideOnly(new Set(cards.filter((c) => c.id !== viewing && G.shouldHide(stored[`${SITE}:${c.id}`], settings)).map((c) => c.item)));
 
     for (const c of cards) {
       const job = stored[`${SITE}:${c.id}`];
@@ -364,6 +356,20 @@
     }, 700);
   }
 
+  /**
+   * Rescore the open job from the signals already read. This is not a new sighting: the page may have
+   * been open for days, so its "2 days ago" is out of date. updateJob also won't bring back a deleted job.
+   */
+  async function applySettings() {
+    if (current) {
+      const { result, fields } = score(current.signals, current.now);
+      current.result = result;
+      render();
+      await Store.updateJob(current.job.key, fields);
+    }
+    await scanCards();
+  }
+
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
     if (current && changes[`job:${current.job.key}`] && changes[`job:${current.job.key}`].newValue) {
@@ -372,8 +378,7 @@
     }
     if (changes['setting:preferences']) {
       settings = G.normalizeSettings(changes['setting:preferences'].newValue);
-      lastSig = ''; // score the open job again
-      schedule();
+      applySettings().catch((err) => console.warn('[Ghost Job Detector]', err));
     }
     if (Object.keys(changes).some((k) => k.startsWith('job:'))) scanCards().catch(() => {});
   });

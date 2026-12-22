@@ -1,0 +1,2 @@
+/* Search results hidden by the "Hide high-risk jobs" setting. */
+[data-gjd-hidden] { display: none !important; }

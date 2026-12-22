@@ -235,3 +235,16 @@ test('Indeed: each visible card gets its own age, and hidden cards are ignored',
 test('Indeed: reports stale while the pane still shows the previous job', (t) => {
   assert.equal(openIndeed(t, { id: 'aaaaaaaaaaaaaaa2' }).extract().stale, true);
 });
+
+test('cards: item is the whole slot in the list, and never holds a second card', (t) => {
+  const items = (window, site) => {
+    const cards = window.GJDAdapters[site].cards();
+    for (const c of cards) assert.equal(cards.filter((o) => c.item.contains(o.el)).length, 1);
+    return Object.fromEntries(cards.map((c) => [c.id, c.item]));
+  };
+  const linkedin = items(openMock(t), 'linkedin');
+  assert.equal(linkedin['9000000002'].getAttribute('role'), 'button');
+  assert.equal(linkedin['9000000003'].className, 'q7');
+  const indeed = items(openPage(t, INDEED, 'https://www.indeed.com/jobs?q=widget'), 'indeed');
+  assert.ok(Object.values(indeed).every((el) => el.localName === 'li'));
+});

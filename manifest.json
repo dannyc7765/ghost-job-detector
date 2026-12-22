@@ -8,6 +8,7 @@
     {
       "matches": ["https://www.linkedin.com/*", "https://*.indeed.com/*"],
       "js": ["src/core.js", "src/store.js", "src/adapters.js", "src/content.js"],
+      "css": ["src/content.css"],
       "run_at": "document_idle"
     }
   ],

@@ -27,6 +27,7 @@ Chrome extension (Manifest V3) that scores LinkedIn and Indeed listings for ghos
 | `src/adapters.js` | Site adapters (`linkedin`, `indeed`): read a page's DOM and return plain data. Exposes `globalThis.GJDAdapters`. |
 | `src/content.js` | Records sightings and draws the on-page UI: risk panel and search-card badges. |
 | `src/background.js` | Service worker. Opens the welcome page on install, nothing else. |
+| `src/content.css` | Hides the search results that `content.js` marks. |
 | `popup/` | Tracker (application statuses, follow-up queue, stats, CSV export), settings page, welcome page. |
 
 Flow on a job page: adapter `extract()` → `recordSighting()` loads history through `GJDStore` → `GJD.computeTimeline()` and `GJD.scoreJob()` → save the job → render the panel.

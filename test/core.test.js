@@ -243,10 +243,15 @@ test('ageTone follows the thresholds, and a repost is at least a warning', () =>
 });
 
 test('shouldHide: only scored high-risk jobs you have not applied to, and only when switched on', () => {
-  const on = { hideHighRisk: true };
+  const on = { hideHighRisk: true, thresholds: { ...G.DEFAULT_THRESHOLDS } };
   assert.equal(G.shouldHide({ level: 'high', status: 'seen' }, on), true);
-  assert.equal(G.shouldHide({ level: 'high', status: 'seen' }, { hideHighRisk: false }), false);
+  assert.equal(G.shouldHide({ level: 'high', status: 'seen' }, { ...on, hideHighRisk: false }), false);
   assert.equal(G.shouldHide({ level: 'high', status: 'applied' }, on), false);
   for (const level of ['medium', 'low', 'unknown', 'closed']) assert.equal(G.shouldHide({ level, status: 'seen' }, on), false);
   assert.equal(G.shouldHide(undefined, on), false);
+  // A score from other thresholds is out of date, so it doesn't hide anything.
+  const strict = { fresh: 3, aging: 7, old: 14, stale: 21 };
+  const job = { level: 'high', status: 'seen', scoredWith: strict };
+  assert.equal(G.shouldHide(job, on), false);
+  assert.equal(G.shouldHide(job, { ...on, thresholds: { ...strict } }), true);
 });

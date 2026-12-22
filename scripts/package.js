@@ -13,7 +13,7 @@ const CONTENTS = ['manifest.json', 'src', 'popup', 'icons'];
 const ALLOWED = [
   /^manifest\.json$/,
   /^(src|popup|icons)\/$/,
-  /^src\/[\w-]+\.js$/,
+  /^src\/[\w-]+\.(js|css)$/,
   /^popup\/[\w-]+\.(html|css|js)$/,
   /^icons\/icon\d+\.png$/,
 ];
